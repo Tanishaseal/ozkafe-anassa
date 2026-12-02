@@ -1,0 +1,63 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {chromium,expect}=require('@playwright/test');
+const baseURL=process.env.TEST_BASE_URL||'http://localhost:3101';
+if(!baseURL.startsWith('http://localhost:'))throw Error('Local-only test');
+test('Customer pays without a flat; kitchen only views/prints; admin sees the same paid bill',{timeout:90000},async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try {
+    const guest=await browser.newContext({baseURL,viewport:{width:390,height:844}});
+    await guest.addInitScript(()=>localStorage.setItem('anassa_guest_profile',JSON.stringify({name:'Paid Guest',phone:'9999999923',flat:''})));
+    const customer=await guest.newPage();await customer.goto('/');
+    await customer.locator('#splash-screen').waitFor({state:'detached'});
+    await customer.getByPlaceholder('Search coffees, bites & desserts...').fill('Corn');
+    await customer.locator('.main-menu-search-result-item').filter({hasText:'Corn & Cheese Sandwich'}).click();
+    await customer.locator('footer.action-bar button.btn-solid').click();
+    await customer.locator('button.header-btn-right').click();
+    await expect(customer.locator('.sheet-footer button.btn-solid')).toContainText('PAY NOW (TEST)');
+    const response=customer.waitForResponse(r=>r.url().endsWith('/api/payments/verify')&&r.request().method()==='POST');
+    await customer.locator('.sheet-footer button.btn-solid').click();
+    const verified=await response;assert(verified.ok(),await verified.text());
+    const order=(await verified.json()).order;assert.equal(order.isPaid,true);assert.equal(order.items[0].id,'fb-1');assert(!order.customerFlat);
+    await expect(customer.locator('.bottom-sheet')).toContainText('Paid');
+    const staff=await browser.newContext({baseURL});
+    assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}})).ok());
+    assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}})).ok());
+    await staff.addInitScript(()=>{window.__printCalls=0;window.print=()=>{window.__printCalls++;};});
+    const kitchen=await staff.newPage();await kitchen.goto('/kitchen');
+    const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
+    await expect(card).toBeVisible();
+    await expect(kitchen.locator('.kds-column')).toHaveCount(1);
+    await expect(card.getByRole('button')).toHaveCount(3);
+    for(const [width,height] of [[390,844],[844,390],[1440,900]]){
+      await kitchen.setViewportSize({width,height});
+      await card.getByRole('button',{name:'View Bill',exact:true}).click();
+      await expect(kitchen.getByRole('button',{name:'Edit Receipt',exact:true})).toHaveCount(0);
+      await expect(kitchen.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
+      await kitchen.getByRole('button',{name:'Print Receipt',exact:true}).click();
+      await kitchen.getByRole('button',{name:'Close Receipt',exact:true}).click();
+    }
+    assert.equal(await kitchen.evaluate(()=>window.__printCalls),3);
+    await card.getByRole('button',{name:'Print Bill',exact:true}).click();
+    await expect.poll(()=>kitchen.evaluate(()=>window.__printCalls)).toBe(4);
+    await kitchen.getByRole('button',{name:'Close Receipt',exact:true}).click();
+    kitchen.on('dialog',dialog=>dialog.accept());
+    await card.getByRole('button',{name:'Bill has been printed',exact:true}).click();
+    await expect(card).toHaveCount(0);
+    const printed=await(await staff.request.get('http://localhost:3102/api/orders?id='+order.id)).json();
+    assert(printed.printedAt);assert(printed.printedBy);
+    assert.equal(printed.isPaid,true);
+    await kitchen.reload();
+    await expect(kitchen.locator('.kds-column')).toHaveCount(1);
+    await expect(kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber})).toHaveCount(0);
+    await kitchen.getByRole('button',{name:/Order History/}).click();
+    await expect(kitchen.getByRole('button',{name:/Add Custom Bill/}).first()).toBeVisible();
+    const admin=await staff.newPage();await admin.goto('/admin');
+    await expect(admin.locator('.admin-layout')).toBeVisible();
+    const ledger=await(await staff.request.get('/api/orders?all=true')).json();
+    assert.deepEqual(ledger.find(o=>o.id===order.id).items,order.items);
+    assert.equal(ledger.find(o=>o.id===order.id).isPaid,true);
+    assert.equal(ledger.find(o=>o.id===order.id).printedAt,printed.printedAt);
+    await kitchen.screenshot({path:'scratch/payment-kitchen.png'});
+    await customer.screenshot({path:'scratch/payment-customer.png'});
+  }finally{await browser.close();}
+});

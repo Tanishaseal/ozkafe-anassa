@@ -19,6 +19,8 @@ export async function GET() {
         supabaseServer.from('orders').select('idempotency_key,is_deleted,deleted_by,deleted_at,is_paid,paid_at,settled_by,discount_percent').limit(0),
         supabaseServer.from('menu_items').select('stock').limit(0),
         supabaseServer.from('order_counter').select('value').limit(0),
+        supabaseServer.from('payment_checkouts').select('razorpay_order_id,state,order_id').limit(0),
+        supabaseServer.from('orders').select('printed_at,printed_by').limit(0),
       ]);
       const error = checks.find(result => result.error)?.error;
       latencyMs = Date.now() - start;
@@ -35,9 +37,11 @@ export async function GET() {
   // Proxy diagnostics — raw connectivity test
   const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const connectivity = await testSupabaseConnectivity(supabaseUrl);
+  const paymentsConfigured = Boolean(process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') && process.env.RAZORPAY_KEY_SECRET && process.env.RAZORPAY_WEBHOOK_SECRET);
 
   return NextResponse.json({
-    status: isSupabaseConfigured ? (supabaseConnected ? 'healthy' : 'unhealthy') : (process.env.VERCEL ? 'unhealthy' : 'development'),
+    status: isSupabaseConfigured ? (supabaseConnected && paymentsConfigured ? 'healthy' : 'unhealthy') : (process.env.VERCEL ? 'unhealthy' : 'development'),
+    payments: { mode: 'test', configured: paymentsConfigured },
     timestamp: new Date().toISOString(),
     database: {
       provider: isSupabaseConfigured ? 'supabase' : 'in-memory-fallback',
@@ -60,5 +64,5 @@ export async function GET() {
       rewritesConfigured: Boolean(supabaseUrl && !supabaseUrl.includes('placeholder')),
       directConnectivity: connectivity,
     },
-  }, { status: (isSupabaseConfigured && !supabaseConnected) || (process.env.VERCEL && !isSupabaseConfigured) ? 503 : 200 });
+  }, { status: (isSupabaseConfigured && (!supabaseConnected || !paymentsConfigured)) || (process.env.VERCEL && !isSupabaseConfigured) ? 503 : 200 });
 }

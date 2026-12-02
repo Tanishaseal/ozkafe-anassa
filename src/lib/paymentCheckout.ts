@@ -1,0 +1,95 @@
+import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'util';
+import { supabaseServer } from './supabaseServer';
+import { razorpayConfig, razorpayRequest } from './razorpay';
+import { addAuditLog, broadcastOrder, getOrderById } from './store';
+import { invalidateCache } from './cache';
+
+export interface PaymentCheckout {
+  id: string; session_id: string; idempotency_key: string; payload: Record<string, unknown>;
+  amount: number; razorpay_order_id: string | null; razorpay_payment_id: string | null;
+  state: 'pending' | 'fulfilled' | 'refund_pending' | 'refund_requested';
+  order_id: string | null; refund_id: string | null;
+}
+interface GatewayPayment { id: string; order_id: string; amount: number; currency: string; status: string; captured: boolean; amount_refunded: number; }
+function database() {
+  if (!supabaseServer) throw new Error('Payments require the configured database.');
+  return supabaseServer;
+}
+export async function getCheckout(id: string): Promise<PaymentCheckout | null> {
+  const { data, error } = await database().from('payment_checkouts').select('*').eq('id', id).maybeSingle();
+  if (error) throw new Error('Payment database is not ready. Please contact the café.');
+  return data;
+}
+export async function checkoutResult(checkout: PaymentCheckout) {
+  if (checkout.state === 'fulfilled' && checkout.order_id) {
+    const order = await getOrderById(checkout.order_id);
+    if (!order) throw new Error('Your payment is saved; the order is being recovered. Please retry.');
+    return { success: true as const, order, sessionId: checkout.session_id };
+  }
+  if (checkout.state === 'refund_requested') throw new Error('This item sold out during payment. A full test refund has been requested. Please refresh the menu before ordering again.');
+  if (checkout.state === 'refund_pending') throw new Error('This item sold out during payment. Your payment is saved and a refund is pending. Please contact the café.');
+  return null;
+}
+export async function beginPaymentCheckout(payload: Record<string, unknown>) {
+  const { keyId } = razorpayConfig();
+  if (!process.env.RAZORPAY_WEBHOOK_SECRET) throw new Error('Payment recovery is not configured. Please contact the café.');
+  const db = database();
+  const snapshot = JSON.parse(JSON.stringify(payload));
+  const amount = Math.round(Number(snapshot.total) * 100);
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Payment amount must be greater than zero.');
+  const id = randomUUID();
+  const { error: insertError } = await db.from('payment_checkouts').insert({
+    id, session_id: snapshot.session_id, idempotency_key: snapshot.idempotency_key, payload: snapshot, amount,
+  });
+  if (insertError && insertError.code !== '23505') throw new Error('Payment database is not ready. Please contact the café.');
+  const { data, error } = await db.from('payment_checkouts').select('*').eq('idempotency_key', snapshot.idempotency_key).single();
+  if (error || !data) throw new Error('Could not save checkout. Please retry.');
+  let checkout: PaymentCheckout = data;
+  if (checkout.session_id !== snapshot.session_id || !isDeepStrictEqual(checkout.payload, snapshot)) throw new Error('Checkout contents changed. Please refresh your cart before paying.');
+  const complete = await checkoutResult(checkout);
+  if (complete) return complete;
+  if (!checkout.razorpay_order_id) {
+    const gatewayOrder = await razorpayRequest<{id:string; amount:number; currency:string}>('/orders', {
+      amount, currency: 'INR', receipt: checkout.id,
+      notes: { checkout_id: checkout.id, application: 'anassa-test' },
+    });
+    if (gatewayOrder.amount !== amount || gatewayOrder.currency !== 'INR') throw new Error('Payment amount mismatch.');
+    const { error: saveError } = await db.from('payment_checkouts').update({ razorpay_order_id: gatewayOrder.id }).eq('id', checkout.id).is('razorpay_order_id', null);
+    if (saveError) throw new Error('Could not save payment reference. Please retry.');
+    checkout = (await getCheckout(checkout.id))!;
+  }
+  return { success: true as const, checkout: { id: checkout.id, keyId, orderId: checkout.razorpay_order_id!, amount: checkout.amount, currency: 'INR' as const } };
+}
+
+export async function finalizePayment(checkout: PaymentCheckout, paymentId: string) {
+  if (checkout.razorpay_payment_id && checkout.razorpay_payment_id !== paymentId) throw new Error('Payment does not match this checkout.');
+  if (checkout.state === 'fulfilled' || checkout.state === 'refund_requested') return checkout;
+  let payment = await razorpayRequest<GatewayPayment>('/payments/' + encodeURIComponent(paymentId));
+  if (payment.id !== paymentId || payment.order_id !== checkout.razorpay_order_id || payment.amount !== checkout.amount || payment.currency !== 'INR') throw new Error('Payment does not match this checkout.');
+  if (payment.status === 'authorized') {
+    try { await razorpayRequest('/payments/' + encodeURIComponent(paymentId) + '/capture', { amount: checkout.amount, currency: 'INR' }); }
+    catch { /* A concurrent webhook or automatic capture may have won. Fetch the authoritative state. */ }
+    payment = await razorpayRequest<GatewayPayment>('/payments/' + encodeURIComponent(paymentId));
+  }
+  if ((payment.status !== 'captured' || !payment.captured) && !(checkout.state === 'refund_pending' && payment.status === 'refunded')) throw new Error('Payment is not yet captured. Please retry verification without paying again.');
+  if (payment.amount_refunded > 0 && checkout.state === 'pending') throw new Error('This payment has already been refunded.');
+  const { data, error } = await database().rpc('complete_payment_checkout', { checkout_id: checkout.id, payment_id: paymentId });
+  if (error) throw new Error('Payment received; order confirmation is pending. Please retry verification without paying again.');
+  const completed: PaymentCheckout = data;
+  if (completed.state === 'refund_pending') {
+    const refund = await razorpayRequest<{id:string}>('/payments/' + encodeURIComponent(paymentId) + '/refund',
+      { amount: completed.amount, speed: 'normal', notes: { reason: 'Item sold out during checkout' } },
+      { 'X-Refund-Idempotency': completed.id });
+    const { error: refundError } = await database().from('payment_checkouts').update({ state: 'refund_requested', refund_id: refund.id }).eq('id', completed.id);
+    if (refundError) throw new Error('Refund confirmation pending. Please retry verification.');
+    completed.state = 'refund_requested';
+    await addAuditLog({ actor: 'system', action: 'PAYMENT_REFUND_REQUESTED', details: `Test checkout ${completed.id}, payment ${paymentId}, refund ${refund.id}` });
+  }
+  invalidateCache('orders'); invalidateCache('menu');
+  if (completed.order_id) {
+    const order = await getOrderById(completed.order_id);
+    if (order) broadcastOrder(order);
+  }
+  return completed;
+}

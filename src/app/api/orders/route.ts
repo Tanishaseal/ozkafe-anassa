@@ -1,4 +1,5 @@
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
+import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
@@ -6,7 +7,7 @@ import { menuPrice } from '@/lib/pricing';
 import { createOrder, getOrders, getOrderById, updateOrderStatus, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
 import { OrderStatus } from '@/lib/types';
-import { verifyAuthHeaderOrCookie, getTableSessionFromRequest } from '@/lib/auth';
+import { verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
 import { checkRateLimit, getClientIdentifier, rateLimitProfiles } from '@/lib/rateLimit';
 
 export async function GET(request: Request) {
@@ -239,12 +240,6 @@ export async function POST(request: Request) {
     const existing = (await getOrders({ sessionId: tableSession.sessionId })).find(o => o.idempotencyKey === idempotencyKey);
     if (existing) return NextResponse.json({ success: true, order: publicOrder(existing), sessionId: tableSession.sessionId });
     // 2b. Mandatory & Strict Flat Number Validation (must contain both digits and letters, e.g. 14B)
-    if (isTakeaway && (!customerFlat || !customerFlat.trim())) {
-      return NextResponse.json({
-        error: 'Flat Number is required for Takeaway & In-Flat orders (e.g. 14B or Tower 2 - 14B)',
-        code: 'FLAT_NUMBER_REQUIRED',
-      }, { status: 400 });
-    }
 
     if (customerFlat && customerFlat.trim()) {
       const trimmedFlat = customerFlat.trim();
@@ -307,7 +302,7 @@ export async function POST(request: Request) {
           return NextResponse.json({ error: 'Invalid syrup selection for this coffee' }, { status: 400 });
         }
         const syrupNames = coffeeSyrups.filter(s => syrupIds.includes(s.id)).map(s => s.name);
-        const unitPrice = menuPrice(regularItem, size) + syrupIds.length * syrupPrice;
+        const unitPrice = menuPrice(regularItem, size) + syrupIds.length * syrupPrice(regularItem.id);
         serverSubtotal += unitPrice * rawQty;
         validatedItems.push({
           id: regularItem.id,
@@ -445,34 +440,28 @@ export async function POST(request: Request) {
       }
     }
 
-    const order = await createOrder({
-      tableNumber: targetTable,
-      tableKey,
-      sessionId: effectiveSessionId,
-      customerName,
-      customerPhone: cleanPhone,
-      customerFlat,
-      idempotencyKey,
-      customerLat,
-      customerLng,
-      distanceMeters,
+    const checkout = await beginPaymentCheckout({
+      table_number: String(targetTable),
+      table_key: tableKey,
+      session_id: effectiveSessionId,
+      customer_name: customerName,
+      customer_phone: cleanPhone,
+      customer_flat: customerFlat?.trim() || null,
+      idempotency_key: idempotencyKey,
+      customer_lat: customerLat,
+      customer_lng: customerLng,
+      distance_meters: distanceMeters,
       items: validatedItems,
       subtotal: serverSubtotal,
-      taxAmount: serverTax,
+      tax_amount: serverTax,
       total: serverTotal,
-      specialInstructions: specialInstructions || '',
-      status: settings.autoAcceptOrders ? 'preparing' : 'received',
+      special_instructions: specialInstructions || '',
     });
 
-    return NextResponse.json({
-      success: true,
-      order: publicOrder(order),
-      sessionId: effectiveSessionId,
-      distanceMeters,
-    });
+    return NextResponse.json('order' in checkout ? { ...checkout, order: publicOrder(checkout.order) } : checkout);
   } catch (error) {
     console.error('API POST /api/orders error:', error);
-    return NextResponse.json({ error: 'Failed to place order' }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : 'Failed to start payment' }, { status: 500 });
   }
 }
 
@@ -490,6 +479,20 @@ export async function PATCH(request: Request) {
 
     if (!id) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
+    }
+
+    if (action === 'mark_printed') {
+      const order = await getOrderById(id);
+      if (!order || order.isDeleted || order.status === 'cancelled') return NextResponse.json({ error: 'Order not found' }, { status: 404 });
+      if (order.printedAt) return NextResponse.json({ success: true, order });
+      const token = getTokenFromRequest(request, 'oz_kitchen_token') || getTokenFromRequest(request, 'oz_admin_token');
+      const actorName = (token && verifyToken(token)?.name) || 'Kitchen Staff';
+      const updated = await updateOrderDetails(id, {
+        printedAt: Date.now(), printedBy: actorName,
+        specialInstructions: [order.specialInstructions, 'Bill printing confirmed by ' + actorName].filter(Boolean).join('\n'),
+      }, 'kitchen', actorName);
+      await addAuditLog({actor:'kitchen',action:'BILL_PRINTED',details:`Bill ${order.orderNumber} printing confirmed by ${actorName}`,ipAddress:ip,userAgent});
+      return NextResponse.json({success:true,order:updated});
     }
 
     // ── 1. BILL SETTLEMENT (CUSTOMER PAID) ──

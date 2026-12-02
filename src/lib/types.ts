@@ -78,6 +78,8 @@ export interface Order {
   specialInstructions?: string;
   status: OrderStatus;
   isPaid?: boolean; // When true: bill has been settled / customer paid
+  printedAt?: number;
+  printedBy?: string;
   paidAt?: number; // Unix timestamp ms when bill settled
   settledBy?: string; // Name and title of staff member who settled the bill
   isDeleted?: boolean; // When true: order was deleted from active boards
@@ -166,6 +168,8 @@ export interface StaffShift {
 }
 
 export type AuditAction = 
+  | 'BILL_PRINTED'
+  | 'PAYMENT_REFUND_REQUESTED'
   | 'AUTH_ADMIN_SUCCESS'
   | 'AUTH_ADMIN_FAILED'
   | 'AUTH_KITCHEN_SUCCESS'

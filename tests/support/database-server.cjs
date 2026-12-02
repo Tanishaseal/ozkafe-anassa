@@ -8,13 +8,14 @@ const db = new PGlite();
 // Isolated Storage API fixture; image writes never reach production Supabase.
 const storedImages = new Map();
 const ident = s => { if (!/^[a-z_][a-z_0-9]*$/i.test(s)) throw Error('Invalid identifier'); return '"' + s + '"'; };
-const tables = new Set(['orders','menu_items','categories','cafe_settings','tables','audit_logs','order_counter']);
+const tables = new Set(['orders','menu_items','categories','cafe_settings','tables','audit_logs','order_counter','payment_checkouts']);
 async function start() {
   await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');
   const schema = fs.readFileSync('supabase/schema.sql','utf8').replace(/CREATE EXTENSION[^;]+;/g,'').replace(/DO \$\$[\s\S]*?END \$\$;/g,'').replace(/ALTER PUBLICATION[^;]+;/g,'');
   await db.exec(schema);
   await db.exec(fs.readFileSync('supabase/migrations/20261113_workflow.sql','utf8'));
     await db.exec(fs.readFileSync('supabase/migrations/20261115_order_discounts.sql','utf8'));
+  await db.exec(fs.readFileSync('supabase/migrations/20261202_payments.sql','utf8'));
   const initial = { exports: {} };
   new Function('exports','require','module',ts.transpileModule(fs.readFileSync('src/lib/initialData.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText)(initial.exports, require, initial);
   const staff = initial.exports.staffCategory;
@@ -51,7 +52,7 @@ async function start() {
       let rows;
       if (path.startsWith('rpc/')) {
         const name = path.slice(4);
-        if (!['place_order','patch_cafe_config','verify_staff_otp'].includes(name)) throw Error('Unknown RPC');
+        if (!['place_order','patch_cafe_config','verify_staff_otp','complete_payment_checkout'].includes(name)) throw Error('Unknown RPC');
         const keys = Object.keys(body); const values=keys.map(k=>typeof body[k] === 'object' ? JSON.stringify(body[k]) : body[k]);
         rows = (await db.query(`SELECT ${ident(name)}(${keys.map((k,i)=>ident(k)+' => $'+(i+1)).join(',')}) AS result`,values)).rows[0].result;
       } else {
@@ -61,6 +62,7 @@ async function start() {
         for (const [key,v] of url.searchParams) {
           if (['select','order','limit','offset','on_conflict','columns'].includes(key)) continue;
           if (v.startsWith('eq.')) where.push(ident(key)+' = '+bind(v.slice(3)));
+          else if (v === 'is.null') where.push(ident(key)+' IS NULL');
           else if (v.startsWith('neq.')) where.push(ident(key)+' <> '+bind(v.slice(4)));
           else if (v.startsWith('gt.')) where.push(ident(key)+' > '+bind(v.slice(3)));
           else if (v.startsWith('like.')) where.push(ident(key)+' LIKE '+bind(v.slice(5)));

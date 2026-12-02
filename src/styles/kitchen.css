@@ -1173,3 +1173,15 @@
     max-width: 95vw !important;
   }
 }
+
+/* The kitchen receipt queue uses one board on every screen. */
+.kds-board.kds-receipts-board { grid-template-columns: 1fr; }
+.kds-receipts-board .kds-cards-container {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  align-content: start;
+  align-items: start;
+  gap: 14px;
+}
+.kds-receipts-board .empty-kds-state { grid-column: 1 / -1; }
+.kds-receipts-board .kds-card-actions { flex-wrap: wrap; }

@@ -1,0 +1,62 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const {createHmac}=require('node:crypto');
+const {request}=require('@playwright/test');
+const baseURL=process.env.TEST_BASE_URL||'http://localhost:3101';
+if(!baseURL.startsWith('http://localhost:'))throw Error('Local only');
+const json=async r=>{assert(r.ok(),await r.text());return r.json();};
+const pay=async(orderId,extra={})=>{
+  const response=await fetch('http://127.0.0.1:3201/test/pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:orderId,...extra})});
+  assert(response.ok);return response.json();
+};
+test('Payments: optional flat, server pricing, forgery, isolation, webhook recovery, retries and stock refund',async()=>{
+  const guest=await request.newContext({baseURL,extraHTTPHeaders:{'x-forwarded-for':'127.0.0.91'}});
+  const other=await request.newContext({baseURL});
+  const admin=await request.newContext({baseURL});
+  try {
+    await json(await guest.get('/api/tables?table=Takeaway'));
+    await json(await admin.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}}));
+    await json(await admin.patch('/api/settings',{data:{orderCooldownSeconds:0,geofencingEnabled:false,isOpen:true}}));
+    const payload={tableNumber:'Takeaway',customerName:'Payment Test',customerPhone:'9999999991',customerFlat:'',items:[{id:'hc-3',quantity:1,price:1}],total:1,idempotencyKey:crypto.randomUUID()};
+    const menu=await json(await guest.get('/api/menu'));
+    const before=menu.items.find(i=>i.id==='hc-3').stock;
+    const {checkout}=await json(await guest.post('/api/orders',{data:payload}));
+    assert.equal(checkout.amount,11445);
+    assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,before);
+    assert(!(await json(await admin.get('/api/orders?status=active'))).some(o=>o.id===checkout.id));
+    assert.equal((await json(await guest.post('/api/orders',{data:payload}))).checkout.orderId,checkout.orderId);
+    const proof=await pay(checkout.orderId);
+    assert.equal((await other.post('/api/payments/verify',{data:{checkoutId:checkout.id,...proof}})).status(),404);
+    assert.equal((await guest.post('/api/payments/verify',{data:{checkoutId:checkout.id,...proof,razorpay_signature:'0'.repeat(64)}})).status(),400);
+    const body={checkoutId:checkout.id,...proof};
+    const confirmations=await Promise.all([guest.post('/api/payments/verify',{data:body}),guest.post('/api/payments/verify',{data:body})]);
+    const saved=await Promise.all(confirmations.map(json));
+    assert.equal(saved[0].order.id,saved[1].order.id);assert.equal(saved[0].order.isPaid,true);assert.equal(saved[0].order.total,114.45);
+    assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,before-1);
+    assert.equal((await json(await admin.get('/api/orders?all=true'))).filter(o=>o.id===checkout.id).length,1);
+    // Captured webhook recovers orders even if checkout's browser never returns.
+    const second=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
+    const secondProof=await pay(second.orderId,{status:'authorized'});
+    const raw=JSON.stringify({event:'payment.authorized',payload:{payment:{entity:{id:secondProof.razorpay_payment_id,order_id:second.orderId}}}});
+    const headers={'Content-Type':'application/json','x-razorpay-signature':createHmac('sha256','test-webhook-secret').update(raw).digest('hex')};
+    assert.equal((await guest.post('/api/payments/webhook',{headers:{...headers,'x-razorpay-signature':'bad'},data:raw})).status(),400);
+    await json(await guest.post('/api/payments/webhook',{headers,data:raw}));
+    await json(await guest.post('/api/payments/webhook',{headers,data:raw}));
+    assert.equal((await json(await guest.get('/api/orders?id='+second.id))).isPaid,true);
+    // A payment cannot buy a different amount, even with a valid checkout signature.
+    const third=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
+    const wrong=await pay(third.orderId,{overrides:{amount:1}});
+    assert.equal((await guest.post('/api/payments/verify',{data:{checkoutId:third.id,...wrong}})).status(),409);
+    assert.equal((await guest.get('/api/orders?id='+third.id)).status(),404);
+    // Stock can change while checkout is open: refund exactly once, never oversell.
+    const fourth=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
+    await json(await admin.patch('/api/menu',{data:{id:'hc-3',stock:0}}));
+    const finalProof=await pay(fourth.orderId);
+    for(let i=0;i<2;i++){
+      const r=await guest.post('/api/payments/verify',{data:{checkoutId:fourth.id,...finalProof}});
+      assert.equal(r.status(),409);assert.match((await r.json()).error,/refund/);
+    }
+    assert.equal((await guest.get('/api/orders?id='+fourth.id)).status(),404);
+    await json(await admin.patch('/api/menu',{data:{id:'hc-3',stock:before,isAvailable:true}}));
+    for(const id of [checkout.id,second.id])await json(await admin.delete('/api/orders?id='+id+'&permanent=true'));
+  }finally{await guest.dispose();await other.dispose();await admin.dispose();}
+});

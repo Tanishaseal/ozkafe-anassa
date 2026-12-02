@@ -1,11 +1,10 @@
 'use client';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
-import { billTotals } from '@/lib/pricing';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Image from 'next/image';
-import { Order, OrderStatus, StaffUser, MenuItem } from '@/lib/types';
+import { Order, StaffUser, MenuItem } from '@/lib/types';
 import StaffAuthModal from '@/components/StaffAuthModal';
 import AccountPanel from '@/components/AccountPanel';
 import SearchableDishPicker from '@/components/SearchableDishPicker';
@@ -42,20 +41,7 @@ export default function KitchenDashboard() {
   const kitchenViewModeRef = useRef(kitchenViewMode);
   useEffect(() => { kitchenViewModeRef.current = kitchenViewMode; }, [kitchenViewMode]);
 
-  // Bill Settlement State
-  const [isSettlingId, setIsSettlingId] = useState<string | null>(null);
-
-  // Receipt Editing State for Kitchen Staff
   const [availableMenuItems, setAvailableMenuItems] = useState<MenuItem[]>([]);
-  const [editingReceiptOrder, setEditingReceiptOrder] = useState<Order | null>(null);
-  const [editCustomerName, setEditCustomerName] = useState('');
-  const [editCustomerPhone, setEditCustomerPhone] = useState('');
-  const [editCustomerFlat, setEditCustomerFlat] = useState('');
-  const [editTableNumber, setEditTableNumber] = useState('Takeaway');
-  const [editItems, setEditItems] = useState<{ id: string; name: string; price: number; quantity: number; selectedSize?: string }[]>([]);
-  const [editNotes, setEditNotes] = useState('');
-  const [editAddItemId, setEditAddItemId] = useState('');
-  const [isSavingReceipt, setIsSavingReceipt] = useState(false);
 
   // Custom / Previous Order Bill Creation State for Kitchen
   const [isCustomBillModalOpen, setIsCustomBillModalOpen] = useState(false);
@@ -86,7 +72,25 @@ export default function KitchenDashboard() {
     return stored !== null ? stored === 'true' : true;
   });
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
-  const [activeMobileTab, setActiveMobileTab] = useState<'received' | 'preparing' | 'ready' | 'settlement'>('received');
+  const [printRequested, setPrintRequested] = useState(false);
+  const [confirmingPrintId, setConfirmingPrintId] = useState<string | null>(null);
+  const confirmPrinted = async (order: Order) => {
+    if (!window.confirm('Confirm that this bill has printed successfully on the printer?')) return;
+    setConfirmingPrintId(order.id);
+    try {
+      const response = await fetch('/api/orders', {method:'PATCH',headers:{'Content-Type':'application/json',...getKitchenAuthHeaders()},body:JSON.stringify({id:order.id,action:'mark_printed'})});
+      const result = await response.json();
+      if (!response.ok || !result.order) throw new Error(result.error || 'Could not confirm printing. Please retry.');
+      setOrders(previous => previous.map(item => item.id === order.id ? result.order : item));
+      setHistoryOrders(previous => [result.order,...previous.filter(item => item.id !== order.id)]);
+    } catch (error) { alert(error instanceof Error ? error.message : 'Print confirmation failed.'); }
+    finally { setConfirmingPrintId(null); }
+  };
+  useEffect(() => {
+    if (!printRequested || !printOrder) return;
+    const timer = setTimeout(() => {setPrintRequested(false); window.print();}, 250);
+    return () => clearTimeout(timer);
+  }, [printRequested, printOrder]);
   const previousOrderIdsRef = useRef<Set<string>>(new Set());
 
   // Unlock Web Audio API on first user gesture
@@ -311,12 +315,6 @@ export default function KitchenDashboard() {
     return Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
   }, [orders, historyOrders, recentServed]);
 
-  const unsettledOrders = useMemo(() => {
-    return allCombinedOrders.filter((o) => o.status === 'served' && !o.isPaid && !o.isDeleted);
-  }, [allCombinedOrders]);
-
-  const unsettledOrdersCount = unsettledOrders.length;
-
   // 15-day history filter (strictly orders from the last 15 days; older kept hidden)
   const filteredHistoryOrders = useMemo(() => {
     const fifteenDaysAgo = new Date();
@@ -346,250 +344,6 @@ export default function KitchenDashboard() {
       return true;
     });
   }, [allCombinedOrders, historyStatusFilter, historySearch]);
-
-  // Settle bill action (Optimistic UI Update + Background DB Query + Console Debug Logging)
-  const handleSettleBill = async (orderId: string) => {
-    setIsSettlingId(orderId);
-
-    // Snapshot previous state for rollback
-    const previousOrders = [...orders];
-    const previousHistory = [...historyOrders];
-    const previousServed = [...recentServed];
-    const previousPrint = printOrder;
-
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    const settledUpdates = {
-      isPaid: true,
-      settlementStatus: 'paid' as const,
-      paidAt: Date.now(),
-      settledBy: currentUser?.name || staffName || 'Kitchen Staff',
-    };
-
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...settledUpdates } : o)));
-    setHistoryOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...settledUpdates } : o)));
-    setRecentServed((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...settledUpdates } : o)));
-    if (printOrder?.id === orderId) {
-      setPrintOrder((prev) => (prev ? { ...prev, ...settledUpdates } : null));
-    }
-    logOptimisticSuccess('Kitchen Bill Marked Settled Instantly', { orderId });
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
-    let res: Response | null = null;
-    try {
-      res = await fetch('/api/orders', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getKitchenAuthHeaders(),
-        },
-        body: JSON.stringify({
-          id: orderId,
-          action: 'settle_bill',
-          staffName: currentUser?.name || staffName || 'Kitchen Staff',
-        }),
-      });
-
-      if (!res.ok) {
-        let errData: unknown = null;
-        try { errData = await res.json(); } catch {}
-        throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
-      }
-
-      const data = await res.json();
-      const updated = data.order || { id: orderId, ...settledUpdates };
-      setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
-      setHistoryOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
-      setRecentServed((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
-      logActionSuccess('Kitchen Bill Settle Persisted to Database', { orderId });
-    } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setOrders(previousOrders);
-      setHistoryOrders(previousHistory);
-      setRecentServed(previousServed);
-      setPrintOrder(previousPrint);
-
-      logActionError({
-        action: 'Kitchen Settle Bill',
-        endpoint: '/api/orders',
-        method: 'PATCH',
-        payload: { id: orderId, action: 'settle_bill' },
-        status: res?.status,
-        error: err,
-        rollbackState: { orderId, restoredStatus: 'unsettled' },
-      });
-    } finally {
-      setIsSettlingId(null);
-    }
-  };
-
-  const [editDiscountPercent, setEditDiscountPercent] = useState(0);
-  const [receiptError, setReceiptError] = useState('');
-
-  // Open receipt editor
-  const handleOpenEditReceipt = (order: Order) => {
-    setEditingReceiptOrder(order);
-    setEditDiscountPercent(order.discountPercent ?? 0);
-    setReceiptError('');
-    setEditCustomerName(order.customerName || '');
-    setEditCustomerPhone(order.customerPhone || '');
-    setEditCustomerFlat(order.customerFlat || '');
-    setEditTableNumber(String(order.tableNumber ?? 'Takeaway'));
-    setEditItems(
-      (order.items || []).map((it) => ({
-        id: it.id,
-        name: it.name,
-        price: Number(it.price) || 0,
-        quantity: Number(it.quantity) || 1,
-        selectedSize: it.selectedSize || 'Regular',
-      }))
-    );
-    setEditNotes(order.specialInstructions || '');
-    setEditAddItemId('');
-  };
-
-  const handleItemQtyChange = (index: number, delta: number) => {
-    setEditItems((prev) => {
-      const copy = [...prev];
-      const newQty = Math.max(1, (copy[index].quantity || 1) + delta);
-      copy[index] = { ...copy[index], quantity: newQty };
-      return copy;
-    });
-  };
-
-  const handleUpdateItemPrice = (index: number, newPrice: number) => {
-    setEditItems((prev) => {
-      const copy = [...prev];
-      copy[index] = { ...copy[index], price: Math.max(0, newPrice) };
-      return copy;
-    });
-  };
-
-  const handleRemoveItem = (index: number) => {
-    setEditItems((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleAddItem = () => {
-    if (!editAddItemId) return;
-    const dish = availableMenuItems.find((m) => m.id === editAddItemId);
-    if (!dish) return;
-    setEditItems((prev) => [
-      ...prev,
-      {
-        id: dish.id,
-        name: dish.name,
-        price: dish.price,
-        quantity: 1,
-        selectedSize: dish.sizes?.[0] || 'Regular',
-      },
-    ]);
-    setEditAddItemId('');
-  };
-
-  const handleSaveEditReceipt = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingReceiptOrder) return;
-    if (editItems.length === 0) {
-      alert('Order must contain at least one item');
-      return;
-    }
-
-    if (editCustomerFlat.trim()) {
-      const hasDigits = /\d/.test(editCustomerFlat.trim());
-      const hasLetters = /[a-zA-Z]/.test(editCustomerFlat.trim());
-      if (!hasDigits || !hasLetters) {
-        alert('Flat Number must contain both digits and letters (e.g. 14B or Tower 2 - 14B).');
-        return;
-      }
-    }
-
-    // Snapshot previous state for rollback
-    const previousOrders = [...orders];
-    const previousHistory = [...historyOrders];
-    const previousServed = [...recentServed];
-    const previousPrint = printOrder;
-    const targetOrderId = editingReceiptOrder.id;
-    const previousTargetOrder = { ...editingReceiptOrder };
-
-    const { subtotal, taxAmount, total, discountPercent } = billTotals(editItems, kitchenSettings.gstPercent, editDiscountPercent);
-
-    const updates: Partial<Order> = {
-      customerName: editCustomerName.trim() || 'Guest',
-      customerPhone: editCustomerPhone.trim(),
-      customerFlat: editCustomerFlat.trim() || undefined,
-      tableNumber: editTableNumber,
-      items: editItems,
-      discountPercent,
-      subtotal,
-      taxAmount,
-      total,
-      specialInstructions: editNotes.trim() || undefined,
-    };
-
-    const updatedOrder: Order = { ...editingReceiptOrder, ...updates, updatedAt: Date.now() };
-
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    setOrders((prev) => prev.map((o) => (o.id === targetOrderId ? updatedOrder : o)));
-    setHistoryOrders((prev) => prev.map((o) => (o.id === targetOrderId ? updatedOrder : o)));
-    setRecentServed((prev) => prev.map((o) => (o.id === targetOrderId ? updatedOrder : o)));
-    if (printOrder?.id === targetOrderId) {
-      setPrintOrder(updatedOrder);
-    }
-    setReceiptError('');
-    logOptimisticSuccess('Kitchen Edit Receipt Applied Instantly', updatedOrder);
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
-    setIsSavingReceipt(true);
-    let res: Response | null = null;
-    try {
-      res = await fetch('/api/orders', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getKitchenAuthHeaders(),
-        },
-        body: JSON.stringify({
-          id: targetOrderId,
-          action: 'edit_receipt',
-          updates,
-          staffName: currentUser?.name || staffName || 'Kitchen Staff',
-        }),
-      });
-
-      if (!res.ok) {
-        let errData: unknown = null;
-        try { errData = await res.json(); } catch {}
-        throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
-      }
-
-      const data = await res.json();
-      const serverUpdated = data.order || updatedOrder;
-      setOrders((prev) => prev.map((o) => (o.id === targetOrderId ? serverUpdated : o)));
-      setHistoryOrders((prev) => prev.map((o) => (o.id === targetOrderId ? serverUpdated : o)));
-      setRecentServed((prev) => prev.map((o) => (o.id === targetOrderId ? serverUpdated : o)));
-      setEditingReceiptOrder(null);
-      setPrintOrder(serverUpdated);
-      logActionSuccess('Kitchen Edit Receipt Persisted to Database', { orderId: targetOrderId });
-    } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setOrders(previousOrders);
-      setHistoryOrders(previousHistory);
-      setRecentServed(previousServed);
-      setPrintOrder(previousPrint);
-      setReceiptError(err instanceof Error ? err.message : 'Could not save the bill. Please retry.');
-
-      logActionError({
-        action: 'Kitchen Edit Receipt',
-        endpoint: '/api/orders',
-        method: 'PATCH',
-        payload: { id: targetOrderId, updates },
-        status: res?.status,
-        error: err,
-        rollbackState: { restoredOrder: previousTargetOrder },
-      });
-    } finally {
-      setIsSavingReceipt(false);
-    }
-  };
 
   // ── CUSTOM / PREVIOUS ORDER BILL CREATION ──
   const openCustomBillModal = async () => {
@@ -905,66 +659,6 @@ export default function KitchenDashboard() {
     };
   }, [isAuthenticated, fetchOrders, fetchHistoryOrders, fetchMenuItems]);
 
-  // Advance Order Status (Instant Optimistic UI Updates + Background DB Sync + Debug Console Logging)
-  const handleUpdateStatus = async (orderId: string, nextStatus: OrderStatus) => {
-    const previousOrders = [...orders];
-    const previousRecentServed = [...recentServed];
-    const targetOrder = orders.find((o) => o.id === orderId);
-
-    // ── STEP 1: INSTANT OPTIMISTIC UI UPDATE ──
-    if (nextStatus === 'served' || nextStatus === 'cancelled') {
-      setOrders((prev) => prev.filter((o) => o.id !== orderId));
-      if (nextStatus === 'served' && targetOrder) {
-        const servedOrder: Order = { ...targetOrder, status: 'served', updatedAt: Date.now() };
-        setRecentServed((prev) => [servedOrder, ...prev.filter((o) => o.id !== orderId).slice(0, 19)]);
-      }
-    } else {
-      setOrders((prev) =>
-        prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus, updatedAt: Date.now() } : o))
-      );
-    }
-    logOptimisticSuccess(`Kitchen Order Status Updated -> ${nextStatus}`, { orderId });
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
-    let res: Response | null = null;
-    try {
-      res = await fetch('/api/orders', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getKitchenAuthHeaders(),
-        },
-        body: JSON.stringify({ id: orderId, status: nextStatus }),
-      });
-      if (res.status === 401) {
-        setIsAuthenticated(false);
-        localStorage.removeItem('anassa_kitchen_session');
-        console.warn('[OZKAFE] Session expired. Please sign in with Kitchen Staff credentials.');
-        return;
-      }
-      if (!res.ok) {
-        let errData: unknown = null;
-        try { errData = await res.json(); } catch {}
-        throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
-      }
-      logActionSuccess(`Kitchen Order Status Persisted to DB -> ${nextStatus}`, { orderId });
-    } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setOrders(previousOrders);
-      setRecentServed(previousRecentServed);
-
-      logActionError({
-        action: `Kitchen Order Status Update -> ${nextStatus}`,
-        endpoint: '/api/orders',
-        method: 'PATCH',
-        payload: { id: orderId, status: nextStatus },
-        status: res?.status,
-        error: err,
-        rollbackState: { restoredOrdersCount: previousOrders.length },
-      });
-    }
-  };
-
   // Fullscreen toggle
   const toggleFullScreen = () => {
     if (!document.fullscreenElement) {
@@ -975,9 +669,7 @@ export default function KitchenDashboard() {
   };
 
   // Filter columns
-  const receivedOrders = orders.filter((o) => o.status === 'received');
-  const preparingOrders = orders.filter((o) => o.status === 'preparing');
-  const readyOrders = orders.filter((o) => o.status === 'ready');
+  const receivedOrders = orders.filter((o) => !o.isDeleted && !o.printedAt && o.status !== 'cancelled');
 
   // Dynamic window / tab title alert for kitchen staff
   useEffect(() => {
@@ -1116,10 +808,8 @@ export default function KitchenDashboard() {
             <span className="kds-view-badge" style={{ background: '#DC2626', color: '#FFF', fontWeight: 800 }}>
               {receivedOrders.length} NEW
             </span>
-          ) : unsettledOrdersCount > 0 ? (
-            <span className="kds-view-badge unsettled">{unsettledOrdersCount} Bills</span>
           ) : (
-            <span className="kds-view-badge">{orders.length}</span>
+            <span className="kds-view-badge">{receivedOrders.length}</span>
           )}
         </button>
 
@@ -1225,42 +915,10 @@ export default function KitchenDashboard() {
       {/* ── VIEW 1: LIVE KANBAN BOARD ── */}
       {kitchenViewMode === 'board' && (
         <>
-          {/* MOBILE COLUMN TABS (Under 768px) — All 4 Sections */}
-          <nav className="kds-mobile-nav" aria-label="Kitchen Display Columns">
-            <button
-              type="button"
-              onClick={() => setActiveMobileTab('received')}
-              className={`kds-mobile-tab-btn tab-received ${activeMobileTab === 'received' ? 'active' : ''}`}
-            >
-              <span><Icon name="circle" /> New ({receivedOrders.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveMobileTab('preparing')}
-              className={`kds-mobile-tab-btn tab-prep ${activeMobileTab === 'preparing' ? 'active' : ''}`}
-            >
-              <span><Icon name="circle" /> Prep ({preparingOrders.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveMobileTab('ready')}
-              className={`kds-mobile-tab-btn tab-ready ${activeMobileTab === 'ready' ? 'active' : ''}`}
-            >
-              <span><Icon name="circle" /> Ready ({readyOrders.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveMobileTab('settlement')}
-              className={`kds-mobile-tab-btn tab-settlement ${activeMobileTab === 'settlement' ? 'active' : ''}`}
-            >
-              <span><Icon name="card" /> Settle ({unsettledOrders.length})</span>
-            </button>
-          </nav>
-
           {/* 3-COLUMN BOARD */}
-          <main className="kds-board">
+          <main className="kds-board kds-receipts-board">
             {/* COLUMN 1: NEW / RECEIVED */}
-            <section className={`kds-column col-type-received ${activeMobileTab === 'received' ? 'mobile-active' : 'mobile-hidden'}`}>
+            <section className="kds-column col-type-received mobile-active">
               <div className="column-header col-received">
                 <div className="col-header-left">
                   <span className="col-dot"></span>
@@ -1336,12 +994,7 @@ export default function KitchenDashboard() {
                         </div>
 
                         <div className="kds-card-actions">
-                          <button
-                            className="kds-action-btn btn-start-prep"
-                            onClick={() => handleUpdateStatus(order.id, 'preparing')}
-                          >
-                            <Icon name="play" /> Start Preparation
-                          </button>
+                          <button className="kds-action-btn btn-start-prep" onClick={() => {setPrintOrder(order); setPrintRequested(true);}}><Icon name="printer" /> Print Bill</button>
 
                           <button
                             type="button"
@@ -1349,108 +1002,10 @@ export default function KitchenDashboard() {
                             title="View / Print Receipt"
                             onClick={() => setPrintOrder(order)}
                           >
-                            <Icon name="receipt" /> Bill
+                            <Icon name="receipt" /> View Bill
                           </button>
-
-
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
-
-            {/* COLUMN 2: IN PREPARATION */}
-            <section className={`kds-column col-type-preparing ${activeMobileTab === 'preparing' ? 'mobile-active' : 'mobile-hidden'}`}>
-              <div className="column-header col-preparing">
-                <div className="col-header-left">
-                  <span className="col-dot"></span>
-                  <h2>IN PREPARATION</h2>
-                </div>
-                <span className="col-count-badge">{preparingOrders.length}</span>
-              </div>
-
-              <div className="kds-cards-container">
-                {preparingOrders.length === 0 ? (
-                  <div className="empty-kds-state">
-                    <span className="empty-icon"><Icon name="chef" /></span>
-                    <p>No orders currently in preparation</p>
-                    <span className="empty-sub">Tap &quot;<Icon name="play" /> Start Prep&quot; on any new order to move it to prep.</span>
-                  </div>
-                ) : (
-                  preparingOrders.map((order) => {
-                    const elapsedMinutes = getElapsedMinutes(order.createdAt);
-                    const isDanger = elapsedMinutes >= kitchenSettings.dangerTimeMinutes;
-                    const isWarning = elapsedMinutes >= kitchenSettings.warningTimeMinutes;
-
-                    return (
-                      <div
-                        key={order.id}
-                        className={`kds-order-card card-in-prep ${isDanger ? 'timer-danger' : isWarning ? 'timer-warning' : ''}`}
-                      >
-                        <div className="card-top-bar">
-                          <div className="table-badge prep">
-                            {order.tableNumber === 'Takeaway' || order.tableNumber === 0 ? (
-                              <span><Icon name="bag" /> TAKEAWAY</span>
-                            ) : (
-                              <span><Icon name="utensils" /> TABLE {order.tableNumber}</span>
-                            )}
-                          </div>
-                          <div className="order-timer">
-                            <span><Icon name="clock" /> {elapsedMinutes}m in prep</span>
-                          </div>
-                        </div>
-
-                        <div className="card-customer-row">
-                          <span className="card-cust-name"><Icon name="user" /> {order.customerName}</span>
-                          <span className="card-cust-phone">{order.customerPhone}</span>
-                        </div>
-
-                        {order.customerFlat && (
-                          <div className="card-flat-row">
-                            <span><Icon name="building" /> Flat: <strong>{order.customerFlat}</strong></span>
-                          </div>
-                        )}
-
-                        <div className="card-order-num">
-                          {order.orderNumber}
-                        </div>
-
-                        <div style={{ fontSize: 11, color: '#78716C', margin: '2px 0 6px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span><Icon name="calendar" /> {new Date(order.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                          <span>•</span>
-                          <span><Icon name="clock" /> {new Date(order.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                        </div>
-
-                        <div className="card-items-list">
-                          {order.items.map((it, idx) => (
-                            <div key={idx} className="kds-item-row">
-                              <span className="item-qty">{it.quantity}x</span>
-                              <span className="item-name">
-                                {it.name}
-                                {it.selectedSize && it.selectedSize !== 'Regular' && (
-                                  <span className="item-size-tag">({it.selectedSize})</span>
-                                )}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div className="kds-card-actions">
-                          <button
-                            className="kds-action-btn btn-mark-ready"
-                            onClick={() => handleUpdateStatus(order.id, 'ready')}
-                          >
-                            <Icon name="check" /> Mark Ready
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-kds-view-receipt"
-                            title="View / Print Receipt"
-                            onClick={() => setPrintOrder(order)}
-                          >
-                            <Icon name="receipt" /> Bill
+                          <button type="button" className="btn-kds-view-receipt" style={{flexBasis:'100%'}} disabled={confirmingPrintId === order.id} onClick={() => confirmPrinted(order)}>
+                            <Icon name="check" /> {confirmingPrintId === order.id ? 'Saving...' : 'Bill has been printed'}
                           </button>
                         </div>
                       </div>
@@ -1460,214 +1015,6 @@ export default function KitchenDashboard() {
               </div>
             </section>
 
-            {/* COLUMN 3: READY FOR PICKUP / SERVING */}
-            <section className={`kds-column col-type-ready ${activeMobileTab === 'ready' ? 'mobile-active' : 'mobile-hidden'}`}>
-              <div className="column-header col-ready">
-                <div className="col-header-left">
-                  <span className="col-dot"></span>
-                  <h2>READY FOR PICKUP</h2>
-                </div>
-                <span className="col-count-badge">{readyOrders.length}</span>
-              </div>
-
-              <div className="kds-cards-container">
-                {readyOrders.length === 0 ? (
-                  <div className="empty-kds-state">
-                    <span className="empty-icon"><Icon name="bell" /></span>
-                    <p>No orders waiting for pickup</p>
-                    <span className="empty-sub">Prepared orders awaiting floor staff pickup or guest handover appear here.</span>
-                  </div>
-                ) : (
-                  readyOrders.map((order) => {
-                    const elapsedMinutes = getElapsedMinutes(order.createdAt);
-
-                    return (
-                      <div key={order.id} className="kds-order-card card-ready">
-                        <div className="card-top-bar">
-                          <div className="table-badge ready">
-                            {order.tableNumber === 'Takeaway' || order.tableNumber === 0 ? (
-                              <span><Icon name="bag" /> TAKEAWAY & IN-FLAT</span>
-                            ) : (
-                              <span><Icon name="utensils" /> TABLE {order.tableNumber}</span>
-                            )}
-                          </div>
-                          <div className="order-timer">
-                            <span>{elapsedMinutes}m ago</span>
-                          </div>
-                        </div>
-
-                        <div className="card-customer-row">
-                          <span className="card-cust-name"><Icon name="user" /> {order.customerName}</span>
-                          <span className="card-cust-phone">{order.customerPhone}</span>
-                        </div>
-
-                        {order.customerFlat && (
-                          <div className="card-flat-row">
-                            <span><Icon name="building" /> Flat: <strong>{order.customerFlat}</strong></span>
-                          </div>
-                        )}
-
-                        <div className="card-order-num ready-title">
-                          {order.orderNumber}
-                        </div>
-
-                        <div style={{ fontSize: 11, color: '#78716C', margin: '2px 0 6px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span><Icon name="calendar" /> {new Date(order.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                          <span>•</span>
-                          <span><Icon name="clock" /> {new Date(order.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                        </div>
-
-                        <div className="card-items-list">
-                          {order.items.map((it, idx) => (
-                            <div key={idx} className="kds-item-row">
-                              <span className="item-qty">{it.quantity}x</span>
-                              <span className="item-name">{it.name}</span>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Instant Serve & Final Bill Receipt Button */}
-                        <div className="kds-card-actions">
-                          <button
-                            className="kds-action-btn btn-complete"
-                            onClick={() => handleUpdateStatus(order.id, 'served')}
-                            title="Mark order served and move to Bill Settlement"
-                          >
-                            <Icon name="check" /> Served
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-kds-view-receipt"
-                            title="View / Print Receipt"
-                            onClick={() => setPrintOrder(order)}
-                          >
-                            <Icon name="receipt" /> Bill
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
-
-            {/* COLUMN 4: BILL SETTLEMENT (Directly on Live KDS Board) */}
-            <section className={`kds-column col-type-settlement ${activeMobileTab === 'settlement' ? 'mobile-active' : 'mobile-hidden'}`}>
-              <div className="column-header col-settlement">
-                <div className="col-header-left">
-                  <span className="col-dot"></span>
-                  <h2>BILL SETTLEMENT</h2>
-                </div>
-                <span className="col-count-badge">{unsettledOrders.length}</span>
-              </div>
-
-              <div className="kds-cards-container">
-                {unsettledOrders.length === 0 ? (
-                  <div className="empty-kds-state">
-                    <span className="empty-icon"><Icon name="check" /></span>
-                    <p>No bills awaiting settlement</p>
-                    <span style={{ fontSize: 11, color: '#A8A29E', marginTop: 4 }}>Orders pop here after passing Ready for Pickup & Served until payment is collected.</span>
-                  </div>
-                ) : (
-                  unsettledOrders.map((order) => {
-                    const elapsed = getElapsedMinutes(order.createdAt);
-                    return (
-                      <div key={order.id} className="kds-order-card" style={{ borderLeft: '4px solid #C59A6F' }}>
-                        <div className="card-top-bar">
-                          <div className="table-badge" style={{ background: '#FDF4E7', color: '#7C4A1E', border: '1px solid #F5DEB3' }}>
-                            {order.tableNumber === 0 || String(order.tableNumber).toLowerCase() === 'takeaway' ? (
-                              <span><Icon name="bag" /> TAKEAWAY & IN-FLAT</span>
-                            ) : (
-                              <span><Icon name="utensils" /> TABLE {order.tableNumber}</span>
-                            )}
-                          </div>
-                          <div className="order-timer">
-                            <span><Icon name="clock" /> {elapsed}m ago</span>
-                          </div>
-                        </div>
-
-                        <div className="card-customer-row">
-                          <span className="card-cust-name"><Icon name="user" /> {order.customerName || 'Walk-in Guest'}</span>
-                          {order.customerPhone && (
-                            <span className="card-cust-phone">{order.customerPhone}</span>
-                          )}
-                        </div>
-
-                        {order.customerFlat && (
-                          <div className="card-flat-row">
-                            <span><Icon name="building" /> Flat: <strong>{order.customerFlat}</strong></span>
-                          </div>
-                        )}
-
-                        <div style={{ fontSize: 11, color: '#78716C', margin: '2px 0 6px 0', display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontWeight: 800, color: '#5C381E' }}>#{order.orderNumber}</span>
-                          <span>•</span>
-                          <span><Icon name="clock" /> {new Date(order.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                        </div>
-
-                        <div className="card-items-list">
-                          {order.items.map((it, idx) => (
-                            <div key={idx} className="kds-item-row">
-                              <span className="item-qty">{it.quantity}x</span>
-                              <span className="item-name">
-                                {it.name}
-                                {it.selectedSize && it.selectedSize !== 'Regular' ? ` (${it.selectedSize})` : ''}
-                              </span>
-                              <span style={{ fontSize: 11, color: '#78716C', fontWeight: 600, marginLeft: 'auto' }}>
-                                ₹{((Number(it.price) || 0) * (Number(it.quantity) || 1)).toFixed(2)}
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Bill Total Highlight */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: '#F5EBE1', padding: '6px 10px', borderRadius: 6, margin: '6px 0 8px' }}>
-                          <span style={{ fontSize: 11.5, fontWeight: 700, color: '#5C381E' }}>Total Payable:</span>
-                          <strong style={{ fontSize: 14.5, fontWeight: 900, color: '#5C381E' }}>₹{(order.total || 0).toFixed(2)}</strong>
-                        </div>
-
-                        {/* Card Actions */}
-                        <div className="kds-card-actions" style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                          <button
-                            type="button"
-                            disabled={isSettlingId === order.id}
-                            onClick={() => handleSettleBill(order.id)}
-                            className="kds-action-btn"
-                            style={{
-                              flex: 1,
-                              height: 36,
-                              background: '#15803D',
-                              color: '#FFF',
-                              border: 'none',
-                              borderRadius: 8,
-                              fontWeight: 800,
-                              fontSize: 12,
-                              cursor: 'pointer',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: 4,
-                            }}
-                            title="Mark order paid and settled"
-                          >
-                            <IconText>{isSettlingId === order.id ? 'Settling...' : '💳 Mark Settled'}</IconText>
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-kds-view-receipt"
-                            title="View / Print Bill"
-                            onClick={() => setPrintOrder(order)}
-                            style={{ height: 36, padding: '0 10px', borderRadius: 8, border: '1px solid #D6D3D1', background: '#FFF', fontSize: 11.5, fontWeight: 700, cursor: 'pointer' }}
-                          >
-                            <Icon name="receipt" /> Bill
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </section>
           </main>
         </>
       )}
@@ -1840,26 +1187,7 @@ export default function KitchenDashboard() {
                             >
                               <Icon name="receipt" /> View Bill
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditReceipt(ord)}
-                              className="btn-kds-edit-receipt"
-                              style={{ height: 32, padding: '0 10px', fontSize: 11.5 }}
-                              title="Edit Receipt"
-                            >
-                              <Icon name="edit" /> Edit
-                            </button>
-                            {!ord.isPaid && (
-                              <button
-                                type="button"
-                                disabled={isSettlingId === ord.id}
-                                onClick={() => handleSettleBill(ord.id)}
-                                style={{ height: 32, padding: '0 10px', fontSize: 11.5, background: '#15803D', color: '#FFF', border: 'none', borderRadius: 6, fontWeight: 700, cursor: 'pointer' }}
-                                title="Mark Settled"
-                              >
-                                <Icon name="check" /> Settle
-                              </button>
-                            )}
+                            <button type="button" className="btn-kds-view-receipt" onClick={() => {setPrintOrder(ord);setPrintRequested(true);}}><Icon name="printer" /> Print Bill</button>
                           </div>
                         )}
                       </td>
@@ -1959,6 +1287,9 @@ export default function KitchenDashboard() {
                   <div style={{ fontSize: 13, fontWeight: 800, marginTop: 4, color: '#1C1917' }}>
                     Order ID: {printOrder.orderNumber}
                   </div>
+                  <div style={{fontSize:11,fontWeight:700,marginTop:4}}>
+                    {printOrder.settledBy?.startsWith('Razorpay TEST') ? 'TEST PAYMENT · PAID' : printOrder.isPaid ? 'PAID' : 'UNPAID'}
+                  </div>
                   <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>
                     {new Date(printOrder.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, {new Date(printOrder.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                   </div>
@@ -2037,17 +1368,7 @@ export default function KitchenDashboard() {
                   >
                     <Icon name="printer" /> Print Receipt
                   </button>
-                  <button
-                    type="button"
-                    style={{ flex: 1, height: 40, background: '#F5F5F4', color: '#1C1917', border: '1px solid #D6D3D1', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}
-                    onClick={() => {
-                      const toEdit = printOrder;
-                      setPrintOrder(null);
-                      handleOpenEditReceipt(toEdit);
-                    }}
-                  >
-                    <Icon name="edit" /> Edit Receipt
-                  </button>
+
                 </div>
 
               </div>
@@ -2055,240 +1376,6 @@ export default function KitchenDashboard() {
           </div>
         );
       })()}
-
-      {/* ── KITCHEN RECEIPT EDIT MODAL ── */}
-      {editingReceiptOrder && (
-        <div className="admin-modal-overlay" onClick={() => setEditingReceiptOrder(null)}>
-          <div
-            className="admin-modal-box"
-            style={{ maxWidth: 520, maxHeight: '90vh', overflowY: 'auto', background: '#FFFFFF', borderRadius: 14, padding: '20px 24px', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.2)' }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E5DFD7', paddingBottom: 12, marginBottom: 16 }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#1A1410' }}>
-                  <Icon name="edit" /> Edit Receipt & Order ({editingReceiptOrder.orderNumber})
-                </h3>
-                <p style={{ margin: '3px 0 0', fontSize: 12, color: '#685E54' }}>
-                  Correct item quantities, prices, dishes, or customer details. Changes log in Admin audit trail.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingReceiptOrder(null)}
-                style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#78716C' }}
-               aria-label="Close">
-                <Icon name="close" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveEditReceipt} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Customer & Table */}
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 4 }}>
-                    Customer Name
-                  </label>
-                  <input
-                    type="text"
-                    value={editCustomerName}
-                    onChange={(e) => setEditCustomerName(e.target.value)}
-                    placeholder="Guest Name"
-                    className="kds-search-input"
-                    style={{ width: '100%' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 4 }}>
-                    Phone Number
-                  </label>
-                  <input
-                    type="tel"
-                    value={editCustomerPhone}
-                    onChange={(e) => setEditCustomerPhone(e.target.value)}
-                    placeholder="e.g. 9830012345"
-                    className="kds-search-input"
-                    style={{ width: '100%' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 4 }}>
-                    Table / Order Type
-                  </label>
-                  <select
-                    value={editTableNumber}
-                    onChange={(e) => setEditTableNumber(e.target.value)}
-                    className="kds-search-input"
-                    style={{ width: '100%', cursor: 'pointer' }}
-                  >
-                    <option value="Takeaway">Takeaway & In-Flat</option>
-                    <option value="1">Table 1</option>
-                    <option value="2">Table 2</option>
-                    <option value="3">Table 3</option>
-                    <option value="4">Table 4</option>
-                    <option value="5">Table 5</option>
-                    <option value="6">Table 6</option>
-                    <option value="7">Table 7</option>
-                    <option value="8">Table 8</option>
-                    <option value="9">Table 9</option>
-                    <option value="10">Table 10</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 4 }}>
-                    Flat / Tower (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={editCustomerFlat}
-                    onChange={(e) => setEditCustomerFlat(e.target.value)}
-                    placeholder="e.g. Tower 2 - 14B"
-                    className="kds-search-input"
-                    style={{ width: '100%' }}
-                  />
-                </div>
-              </div>
-
-              {/* Items List */}
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 6 }}>
-                  Receipt Items ({editItems.length})
-                </label>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: '#F8F6F2', padding: 12, borderRadius: 8, border: '1px solid #E5DFD7', width: '100%', boxBoxSizing: 'border-box' } as React.CSSProperties}>
-                  {editItems.map((item, idx) => (
-                    <div key={idx} className="receipt-item-row-card">
-                      <div className="receipt-item-top">
-                        <input
-                          type="text"
-                          value={item.name}
-                          onChange={(e) => {
-                            const updated = [...editItems];
-                            updated[idx].name = e.target.value;
-                            setEditItems(updated);
-                          }}
-                          className="receipt-item-name-input"
-                          placeholder="Dish name"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveItem(idx)}
-                          title="Remove dish from receipt"
-                          className="receipt-item-del-btn"
-                         aria-label="Close">
-                          <Icon name="close" />
-                        </button>
-                      </div>
-
-                      <div className="receipt-item-bottom">
-                        <div className="receipt-item-stepper">
-                          <button
-                            type="button"
-                            onClick={() => handleItemQtyChange(idx, -1)}
-                            className="receipt-item-stepper-btn"
-                            title="Decrease quantity"
-                          >
-                            -
-                          </button>
-                          <span className="receipt-item-stepper-val">
-                            {item.quantity}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleItemQtyChange(idx, 1)}
-                            className="receipt-item-stepper-btn"
-                            title="Increase quantity"
-                          >
-                            +
-                          </button>
-                        </div>
-
-                        <div className="receipt-item-pricing">
-                          <span className="receipt-item-price-label">Price:</span>
-                          <div className="receipt-item-price-wrapper">
-                            <span className="receipt-item-currency">₹</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="any"
-                              value={item.price}
-                              onChange={(e) => handleUpdateItemPrice(idx, parseFloat(e.target.value) || 0)}
-                              className="receipt-item-price-input"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="receipt-item-subtotal-badge">
-                          = ₹{((Number(item.price) || 0) * (Number(item.quantity) || 1)).toFixed(2)}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* Searchable Add dish picker */}
-                  <div style={{ display: 'flex', gap: 8, marginTop: 4, paddingTop: 8, borderTop: '1px dashed #D6D3D1', alignItems: 'center', width: '100%' }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <SearchableDishPicker
-                        items={availableMenuItems}
-                        selectedId={editAddItemId}
-                        placeholder="Search dish to add..."
-                        onSelect={(dish) => setEditAddItemId(dish.id)}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleAddItem}
-                      disabled={!editAddItemId}
-                      style={{ height: 38, padding: '0 14px', background: '#5C381E', color: '#FFF', border: 'none', borderRadius: 8, fontWeight: 700, cursor: editAddItemId ? 'pointer' : 'not-allowed', fontSize: 12, whiteSpace: 'nowrap', flexShrink: 0 }}
-                    >
-                      + Add
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 700 }}>
-                Discount (%) — before tax
-                <input aria-label="Discount percentage" type="number" min="0" max="100" step="0.01"
-                  value={editDiscountPercent} onChange={e => setEditDiscountPercent(Number(e.target.value))}
-                  style={{ width: '100%', minHeight: 44, padding: '10px 12px', border: '1px solid #D6D3D1', borderRadius: 8, boxSizing: 'border-box' }} />
-              </label>
-              {receiptError && <p role="alert" style={{ color: '#B91C1C' }}>{receiptError}</p>}
-              {(() => {
-                if (!Number.isFinite(editDiscountPercent) || editDiscountPercent < 0 || editDiscountPercent > 100) return <p role="alert">Enter a discount from 0 to 100%.</p>;
-                const amounts = billTotals(editItems, kitchenSettings.gstPercent, editDiscountPercent);
-                return <div style={{ background: '#FAF9F6', border: '1px solid #E5DFD7', borderRadius: 8, padding: 14, fontSize: 13 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Item Subtotal</span><strong>₹{amounts.subtotal.toFixed(2)}</strong></div>
-                  <DiscountSummary order={amounts} />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6 }}><span>GST ({kitchenSettings.gstPercent}%)</span><strong>₹{amounts.taxAmount.toFixed(2)}</strong></div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 8, paddingTop: 8, borderTop: '1px solid #D6D3D1', fontWeight: 800 }}><span>Final Payable</span><strong>₹{amounts.total.toFixed(2)}</strong></div>
-                </div>;
-              })()}
-
-              {/* Footer buttons */}
-              <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
-                <button
-                  type="button"
-                  onClick={() => setEditingReceiptOrder(null)}
-                  style={{ flex: 1, height: 42, borderRadius: 8, border: '1px solid #ccc', background: '#FFF', fontWeight: 700, cursor: 'pointer', color: '#44403C' }}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingReceipt}
-                  style={{ flex: 1, height: 42, borderRadius: 8, border: 'none', background: '#5C381E', color: '#FFF', fontWeight: 800, cursor: isSavingReceipt ? 'wait' : 'pointer' }}
-                >
-                  <IconText>{isSavingReceipt ? 'Saving...' : '✓ Save & Update Receipt'}</IconText>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* ── KITCHEN CUSTOM BILL (PREVIOUS ORDER) MODAL ── */}
       {isCustomBillModalOpen && (

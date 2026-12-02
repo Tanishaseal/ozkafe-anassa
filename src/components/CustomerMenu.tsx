@@ -4,6 +4,7 @@ import DiscountSummary from '@/components/DiscountSummary';
 import { iconSvg, legacyIconNames } from '@/lib/icons';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
 import { menuPrice } from '@/lib/pricing';
+import { payWithRazorpay } from '@/lib/razorpayClient';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Image from 'next/image';
@@ -758,7 +759,7 @@ export default function CustomerMenu({
   };
 
   const totalCartCount = Object.values(cart).reduce((sum, it) => sum + it.quantity, 0);
-  const cartSubtotal = Object.values(cart).reduce((sum, it) => sum + it.price * it.quantity + (allowsCoffeeSyrups(it.id) ? (it.syrupSelections || []).slice(0, it.quantity).reduce((n, ids) => n + ids.length * syrupPrice, 0) : 0), 0);
+  const cartSubtotal = Object.values(cart).reduce((sum, it) => sum + it.price * it.quantity + (allowsCoffeeSyrups(it.id) ? (it.syrupSelections || []).slice(0, it.quantity).reduce((n, ids) => n + ids.length * syrupPrice(it.id), 0) : 0), 0);
   const gstRate = (settings.gstPercent ?? 5) / 100;
   // Calculate 5% GST accurately with 2 decimal precision without integer truncating/rounding
   const cartTax = Number((cartSubtotal * gstRate).toFixed(2));
@@ -778,8 +779,6 @@ export default function CustomerMenu({
       return;
     }
 
-    const isTakeaway = initialTable === 'Takeaway' || initialTable === '0' || String(initialTable).toLowerCase() === 'takeaway';
-
     const cleanedPhone = sanitizePhoneNumber(customerPhone);
     if (settings.requireCustomerPhone !== false) {
       if (!cleanedPhone || cleanedPhone.length !== 10) {
@@ -794,20 +793,7 @@ export default function CustomerMenu({
       return;
     }
 
-    if (isTakeaway) {
-      if (!customerFlat || !customerFlat.trim()) {
-        setFlatError('Flat Number is required (e.g. 14B or Tower 2 - 14B)');
-        console.warn('[OZKAFE Validation] Flat number required for takeaway');
-        return;
-      }
-      const hasDigits = /\d/.test(customerFlat);
-      const hasLetters = /[a-zA-Z]/.test(customerFlat);
-      if (!hasDigits || !hasLetters) {
-        setFlatError('Flat number must contain both digits and letters (e.g. 14B or Tower 2 - 14B)');
-        console.warn('[OZKAFE Validation] Invalid flat number format:', customerFlat);
-        return;
-      }
-    } else if (customerFlat && customerFlat.trim()) {
+    if (customerFlat && customerFlat.trim()) {
       const hasDigits = /\d/.test(customerFlat);
       const hasLetters = /[a-zA-Z]/.test(customerFlat);
       if (!hasDigits || !hasLetters) {
@@ -957,7 +943,10 @@ export default function CustomerMenu({
           throw new Error((errData as { error?: string })?.error || 'Unable to place the order. Please try again.');
         }
 
-        const data = await res.json();
+        const checkoutData = await res.json();
+        const data = checkoutData.checkout
+          ? await payWithRazorpay(checkoutData.checkout, {name:customerName.trim(),phone:cleanedPhone})
+          : checkoutData;
         const serverOrder: Order = data.order;
 
         // Reconcile optimistic order with server-confirmed order
@@ -1724,7 +1713,7 @@ export default function CustomerMenu({
               {(initialTable === 'Takeaway' || initialTable === '0' || String(initialTable).toLowerCase() === 'takeaway') && (
                 <div style={{ background: '#FFFDF9', padding: '12px 14px', border: `1.5px solid ${flatError ? '#DC2626' : 'var(--brand-gold)'}`, borderRadius: 12 }}>
                   <label style={{ fontSize: 11.5, fontWeight: 700, color: flatError ? '#DC2626' : 'var(--brand-accent)', display: 'flex', alignItems: 'center', gap: 6, marginBottom: 5 }}>
-                    <span><Icon name="building" /></span> Flat / Apartment Number (Mandatory for Takeaway) *
+                    <span><Icon name="building" /></span> Flat / Apartment Number (Optional)
                   </label>
                   <input
                     type="text"
@@ -1743,7 +1732,7 @@ export default function CustomerMenu({
                     </span>
                   ) : (
                     <span style={{ fontSize: 10.5, color: '#7C4A1E', marginTop: 4, display: 'block' }}>
-                      Required for Anassa flat delivery (must contain both digits & letters, e.g. 14B)
+                      Optional. If provided, include digits and letters, e.g. 14B.
                     </span>
                   )}
                 </div>
@@ -1761,12 +1750,6 @@ export default function CustomerMenu({
                     }
                     if (!customerName.trim()) {
                       console.warn('[OZKAFE Validation] Customer name is required');
-                      return;
-                    }
-                    const isTakeaway = initialTable === 'Takeaway' || initialTable === '0' || String(initialTable).toLowerCase() === 'takeaway';
-                    if (isTakeaway && !customerFlat.trim()) {
-                      setFlatError('Flat Number is required (e.g. 14B or Tower 2 - 14B)');
-                      console.warn('[OZKAFE Validation] Flat number required for takeaway');
                       return;
                     }
                     if (customerFlat.trim()) {
@@ -1848,7 +1831,7 @@ export default function CustomerMenu({
                         {item.selectedSize && (
                           <span className="cart-item-sub">Size: {item.selectedSize}</span>
                         )}
-                        <span className="cart-item-price">₹{item.price * item.quantity + (allowsCoffeeSyrups(item.id) ? (item.syrupSelections || []).slice(0, item.quantity).reduce((sum, ids) => sum + ids.length * syrupPrice, 0) : 0)}</span>
+                        <span className="cart-item-price">₹{item.price * item.quantity + (allowsCoffeeSyrups(item.id) ? (item.syrupSelections || []).slice(0, item.quantity).reduce((sum, ids) => sum + ids.length * syrupPrice(item.id), 0) : 0)}</span>
                         {allowsCoffeeSyrups(item.id) && Array.from({ length: item.quantity }, (_, index) => (
                           <div className="cart-addons-wrapper" key={index}>
                             <div className="cart-addons-title">{item.name} · Item {index + 1} · Syrups</div>
@@ -1858,7 +1841,7 @@ export default function CustomerMenu({
                                   aria-pressed={!!item.syrupSelections?.[index]?.includes(syrup.id)}
                                   aria-label={item.name + ' item ' + (index + 1) + ': ' + syrup.name}
                                   onClick={() => toggleSyrup(item.cartKey, index, syrup.id)}>
-                                  {syrup.name} +₹{syrupPrice}
+                                  {syrup.name} +₹{syrupPrice(item.id)}
                                 </button>
                               ))}
                             </div>
@@ -2014,7 +1997,7 @@ export default function CustomerMenu({
                         {(initialTable === 'Takeaway' || initialTable === '0') ? (
                           <div style={{ background: '#FFFDF9', padding: '10px 12px', border: `1.5px solid ${flatError ? '#DC2626' : 'var(--brand-gold)'}`, borderRadius: 10 }}>
                             <label style={{ fontSize: 11, fontWeight: 700, color: flatError ? '#DC2626' : 'var(--brand-accent)', display: 'flex', alignItems: 'center', gap: 5, marginBottom: 4 }}>
-                              <span><Icon name="building" /></span> Flat / Apartment Number (Mandatory for Takeaway) *
+                              <span><Icon name="building" /></span> Flat / Apartment Number (Optional)
                             </label>
                             <input
                               type="text"
@@ -2033,7 +2016,7 @@ export default function CustomerMenu({
                               </span>
                             ) : (
                               <span style={{ fontSize: 10.5, color: '#7C4A1E', marginTop: 3, display: 'block' }}>
-                                Required for Anassa flat delivery & counter order dispatch (must contain both digits & letters, e.g. 14B)
+                                Optional. If provided, include digits and letters, e.g. 14B.
                               </span>
                             )}
                           </div>
@@ -2051,12 +2034,6 @@ export default function CustomerMenu({
                               }
                               if (!customerName.trim()) {
                                 console.warn('[OZKAFE Validation] Customer name is required');
-                                return;
-                              }
-                              const isTakeaway = initialTable === 'Takeaway' || initialTable === '0';
-                              if (isTakeaway && !customerFlat.trim()) {
-                                setFlatError('Flat Number is required (e.g. 14B or Tower 2 - 14B)');
-                                console.warn('[OZKAFE Validation] Flat number required for takeaway');
                                 return;
                               }
                               if (customerFlat.trim()) {
@@ -2134,7 +2111,7 @@ export default function CustomerMenu({
                     onClick={handlePlaceOrder}
                     disabled={isSubmittingOrder}
                   >
-                    {isSubmittingOrder ? 'Submitting Order to Kitchen...' : `SEND ORDER TO KITCHEN · ₹${formatCurrency(cartGrandTotal)}`}
+                    {isSubmittingOrder ? 'Processing Payment...' : `PAY NOW (TEST) · ₹${formatCurrency(cartGrandTotal)}`}
                   </button>
                 )}
               </div>
