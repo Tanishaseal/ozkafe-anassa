@@ -21,6 +21,10 @@ async function main(){
   background(['node_modules/next/dist/bin/next','start','--port','3101'],'server-one.log');
   background(['node_modules/next/dist/bin/next','start','--port','3102'],'server-two.log');
   await waitFor('http://localhost:3101/api/health');await waitFor('http://localhost:3102/api/health');
+  if (process.argv.includes('--print-only')) {
+    await run(['--test','tests/receipt-print.test.cjs']);
+    return;
+  }
   if (process.argv.includes('--payments-only')) {
     await run(['--test','tests/payments.test.cjs']);
     await run(['--test','tests/payment-kitchen.test.cjs']);
@@ -33,6 +37,7 @@ async function main(){
   await run(['--test','tests/menu-discovery.test.cjs']);
   await run(['--test','tests/workflow.test.cjs']);
   await run(['--test','tests/payment-kitchen.test.cjs']);
+  await run(['--test','tests/receipt-print.test.cjs']);
   await run(['--test','tests/menu-image.test.cjs']);
   await run(['--test','tests/image-editor.test.cjs']);
   await run(['--test','tests/coffee-syrups.test.cjs']);
