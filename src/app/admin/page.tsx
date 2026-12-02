@@ -1502,7 +1502,7 @@ export default function AdminPage() {
   const receivedOrders = useMemo(() => orders.filter((o) => o.status === 'received' && !o.isDeleted), [orders]);
   const preparingOrders = useMemo(() => orders.filter((o) => o.status === 'preparing' && !o.isDeleted), [orders]);
   const readyOrders = useMemo(() => orders.filter((o) => o.status === 'ready' && !o.isDeleted), [orders]);
-  const unsettledOrders = useMemo(() => orders.filter((o) => o.status === 'served' && !o.isPaid && !o.isDeleted), [orders]);
+  const unsettledOrders = useMemo(() => orders.filter((o) => o.status !== 'cancelled' && !o.isPaid && !o.isDeleted), [orders]);
 
   const filteredSettlementOrders = useMemo(() => {
     return unsettledOrders.filter((ord) => {
@@ -2882,7 +2882,7 @@ export default function AdminPage() {
                   </h3>
                   <p style={{ margin: 0, fontSize: 13, color: 'var(--adm-text-secondary)', maxWidth: 440, marginLeft: 'auto', marginRight: 'auto' }}>
                     {unsettledOrders.length === 0
-                      ? 'All served orders have collected payments. When floor or kitchen staff marks an order served, it will automatically appear here until marked settled.'
+                      ? 'All payments have been collected. Cash orders appear here until an admin confirms payment.'
                       : 'Try clearing your search query or type filter.'}
                   </p>
                 </div>

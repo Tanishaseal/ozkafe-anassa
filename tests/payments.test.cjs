@@ -18,6 +18,15 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     await json(await admin.patch('/api/settings',{data:{orderCooldownSeconds:0,geofencingEnabled:false,isOpen:true}}));
     const payload={tableNumber:'Takeaway',customerName:'Payment Test',customerPhone:'9999999991',customerFlat:'',items:[{id:'hc-3',quantity:1,price:1}],total:1,idempotencyKey:crypto.randomUUID()};
     const menu=await json(await guest.get('/api/menu'));
+    const cashPayload={...payload,paymentMethod:'cash',isPaid:true,idempotencyKey:crypto.randomUUID()};
+    const cash=(await json(await guest.post('/api/orders',{data:cashPayload}))).order;
+    assert.equal(cash.isPaid,false);assert.equal(cash.total,114.45);
+    assert.match(cash.specialInstructions,/Payment method: Cash/);
+    const retry=(await json(await guest.post('/api/orders',{data:cashPayload}))).order;
+    assert.equal(retry.id,cash.id);
+    assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,menu.items.find(i=>i.id==='hc-3').stock-1);
+    await json(await admin.delete('/api/orders?id='+cash.id+'&permanent=true'));
+    await json(await admin.patch('/api/menu',{data:{id:'hc-3',stock:menu.items.find(i=>i.id==='hc-3').stock,isAvailable:true}}));
     const before=menu.items.find(i=>i.id==='hc-3').stock;
     const {checkout}=await json(await guest.post('/api/orders',{data:payload}));
     assert.equal(checkout.amount,11445);

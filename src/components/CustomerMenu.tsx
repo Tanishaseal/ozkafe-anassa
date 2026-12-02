@@ -80,6 +80,7 @@ export default function CustomerMenu({
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'online' | 'cash'>('online');
   const [activeOrders, setActiveOrders] = useState<Order[]>([]);
   const [deletedOrdersNotice, setDeletedOrdersNotice] = useState<Order[]>([]);
   const [hasLocalOrders, setHasLocalOrders] = useState(false);
@@ -836,13 +837,14 @@ export default function CustomerMenu({
 
       const newIdempotencyKey = `idem_${cleanedPhone}_${cartGrandTotal.toFixed(2)}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
-      const fingerprint = JSON.stringify({ cart, customerName, customerFlat, cleanedPhone, table: initialTable });
+      const fingerprint = JSON.stringify({ cart, customerName, customerFlat, cleanedPhone, table: initialTable, paymentMethod });
       const pendingKey = 'anassa_pending_' + initialTable;
       let pending: { fingerprint: string; key: string } | null = null;
       try { pending = JSON.parse(localStorage.getItem(pendingKey) || 'null'); } catch {}
       const idempotencyKey = pending?.fingerprint === fingerprint ? pending.key : newIdempotencyKey;
       localStorage.setItem(pendingKey, JSON.stringify({ fingerprint, key: idempotencyKey }));
       const orderPayload = {
+        paymentMethod,
         tableNumber: initialTable,
         tableKey: initialKey,
         sessionId: tableSessionId,
@@ -2088,6 +2090,11 @@ export default function CustomerMenu({
                   <span className="cart-total-price">₹{formatCurrency(cartGrandTotal)}</span>
                 </div>
 
+                <fieldset disabled={isSubmittingOrder} style={{ display: 'flex', flexWrap: 'wrap', gap: 16, border: 0, padding: '8px 0 14px', margin: 0 }}>
+                  <legend style={{ fontWeight: 700, fontSize: 13 }}>Payment method</legend>
+                  <label><input type="radio" name="checkout-payment" checked={paymentMethod === 'online'} onChange={() => setPaymentMethod('online')} /> UPI / Online (Test)</label>
+                  <label><input type="radio" name="checkout-payment" checked={paymentMethod === 'cash'} onChange={() => setPaymentMethod('cash')} /> Cash</label>
+                </fieldset>
                 {!settings.isOpen ? (
                   <button
                     className="btn-solid"
@@ -2111,7 +2118,7 @@ export default function CustomerMenu({
                     onClick={handlePlaceOrder}
                     disabled={isSubmittingOrder}
                   >
-                    {isSubmittingOrder ? 'Processing Payment...' : `PAY NOW (TEST) · ₹${formatCurrency(cartGrandTotal)}`}
+                    {isSubmittingOrder ? 'Processing...' : paymentMethod === 'cash' ? `PLACE CASH ORDER · ₹${formatCurrency(cartGrandTotal)}` : `PAY NOW (TEST) · ₹${formatCurrency(cartGrandTotal)}`}
                   </button>
                 )}
               </div>
@@ -2208,14 +2215,11 @@ export default function CustomerMenu({
                 </div>
               ) : (
                 activeOrders.map((ord) => {
-                  const isReceived = ['received', 'preparing', 'ready', 'served'].includes(ord.status);
-                  const isPreparing = ['preparing', 'ready', 'served'].includes(ord.status);
-                  const isReady = ['ready', 'served'].includes(ord.status);
-                  const isServed = ord.status === 'served';
-
-                  const badgeBg = isServed ? '#DCFCE7' : ord.status === 'ready' ? '#DCFCE7' : ord.status === 'preparing' ? '#FEF3C7' : '#FEE2E2';
-                  const badgeColor = isServed ? '#166534' : ord.status === 'ready' ? '#166534' : ord.status === 'preparing' ? '#92400E' : '#991B1B';
-                  const badgeText = isServed ? 'Served / Completed' : ord.status;
+                  const isReceived = ord.status !== 'cancelled';
+                  const billGiven = Boolean(ord.printedAt);
+                  const badgeBg = billGiven ? '#DCFCE7' : '#FEE2E2';
+                  const badgeColor = billGiven ? '#166534' : '#991B1B';
+                  const badgeText = ord.status === 'cancelled' ? 'Cancelled' : billGiven ? 'Bill Given' : 'Received';
 
                   return (
                     <div
@@ -2254,23 +2258,13 @@ export default function CustomerMenu({
                       {/* Timeline */}
                       <div className="timeline-track">
                         <div className={`timeline-step ${isReceived ? 'completed' : ''}`}>
-                          <span className="step-title">Order Received</span>
+                          <span className="step-title">Received</span>
                           <span className="step-desc">Ticket logged and dispatched to kitchen</span>
                         </div>
-                        <div className={`timeline-step ${isPreparing ? (isReady ? 'completed' : 'current') : ''}`}>
-                          <span className="step-title">In Preparation</span>
-                          <span className="step-desc">Barista & chef are preparing your order fresh</span>
+                        <div className={`timeline-step ${billGiven ? 'completed' : ''}`}>
+                          <span className="step-title">Bill Given</span>
+                          <span className="step-desc">{billGiven ? 'Kitchen confirmed your bill has been printed' : 'Waiting for the kitchen to print your bill'}</span>
                         </div>
-                        <div className={`timeline-step ${isReady ? (isServed ? 'completed' : 'current') : ''}`}>
-                          <span className="step-title">Ready for Pickup / Serving</span>
-                          <span className="step-desc">{isServed ? 'Prepared fresh and served' : 'Your order is ready to enjoy'}</span>
-                        </div>
-                        {isServed && (
-                          <div className="timeline-step completed">
-                            <span className="step-title"><Icon name="sparkles" /> Order Completed</span>
-                            <span className="step-desc">Served fresh! Thank you for choosing Anassa.</span>
-                          </div>
-                        )}
                       </div>
 
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)', borderTop: '1px dashed var(--border-strong)', paddingTop: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>

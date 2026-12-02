@@ -2,7 +2,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {chromium,expect}=require('@playwright/test');
 const baseURL=process.env.TEST_BASE_URL||'http://localhost:3101';
 if(!baseURL.startsWith('http://localhost:'))throw Error('Local-only test');
-test('Customer pays without a flat; kitchen only views/prints; admin sees the same paid bill',{timeout:90000},async()=>{
+for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays online'}; print tracking and admin payment sync`,{timeout:90000},async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {
     const guest=await browser.newContext({baseURL,viewport:{width:390,height:844}});
@@ -14,11 +14,12 @@ test('Customer pays without a flat; kitchen only views/prints; admin sees the sa
     await customer.locator('footer.action-bar button.btn-solid').click();
     await customer.locator('button.header-btn-right').click();
     await expect(customer.locator('.sheet-footer button.btn-solid')).toContainText('PAY NOW (TEST)');
-    const response=customer.waitForResponse(r=>r.url().endsWith('/api/payments/verify')&&r.request().method()==='POST');
+    if(cash) await customer.getByLabel('Cash', {exact:true}).check();
+    const response=customer.waitForResponse(r=>r.url().endsWith(cash ? '/api/orders' : '/api/payments/verify')&&r.request().method()==='POST');
     await customer.locator('.sheet-footer button.btn-solid').click();
     const verified=await response;assert(verified.ok(),await verified.text());
-    const order=(await verified.json()).order;assert.equal(order.isPaid,true);assert.equal(order.items[0].id,'fb-1');assert(!order.customerFlat);
-    await expect(customer.locator('.bottom-sheet')).toContainText('Paid');
+    const order=(await verified.json()).order;assert.equal(order.isPaid,!cash);assert.equal(order.items[0].id,'fb-1');assert(!order.customerFlat);
+    await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Unsettled' : 'Paid');
     const staff=await browser.newContext({baseURL});
     assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}})).ok());
     assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}})).ok());
@@ -45,7 +46,15 @@ test('Customer pays without a flat; kitchen only views/prints; admin sees the sa
     await expect(card).toHaveCount(0);
     const printed=await(await staff.request.get('http://localhost:3102/api/orders?id='+order.id)).json();
     assert(printed.printedAt);assert(printed.printedBy);
-    assert.equal(printed.isPaid,true);
+    assert.equal(printed.isPaid,!cash);
+    await expect(customer.locator('.timeline-step')).toHaveCount(2);
+    await expect(customer.locator('.timeline-step.completed').filter({hasText:'Bill Given'})).toBeVisible({timeout:15000});
+    if(cash){
+      const kitchenOnly=await browser.newContext({baseURL});
+      await kitchenOnly.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}});
+      assert.equal((await kitchenOnly.request.patch('/api/orders',{data:{id:order.id,action:'settle_bill'}})).status(),403);
+      await kitchenOnly.close();
+    }
     await kitchen.reload();
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber})).toHaveCount(0);
@@ -55,8 +64,19 @@ test('Customer pays without a flat; kitchen only views/prints; admin sees the sa
     await expect(admin.locator('.admin-layout')).toBeVisible();
     const ledger=await(await staff.request.get('/api/orders?all=true')).json();
     assert.deepEqual(ledger.find(o=>o.id===order.id).items,order.items);
-    assert.equal(ledger.find(o=>o.id===order.id).isPaid,true);
+    assert.equal(ledger.find(o=>o.id===order.id).isPaid,!cash);
     assert.equal(ledger.find(o=>o.id===order.id).printedAt,printed.printedAt);
+    if(cash){
+      await admin.getByTitle('Bill Settlement & Floor Collections').click();
+      const cashCard=admin.locator('.admin-settlement-order-card').filter({hasText:order.orderNumber});
+      await expect(cashCard).toBeVisible();
+      admin.on('dialog',dialog=>dialog.accept());
+      const saved=admin.waitForResponse(r=>r.url().endsWith('/api/orders')&&r.request().method()==='PATCH');
+      await cashCard.getByRole('button',{name:'Mark Settled'}).click();
+      const settled=await saved;
+      assert(settled.ok(),await settled.text());
+      await expect(customer.locator('.bottom-sheet')).toContainText('Paid',{timeout:15000});
+    }
     await kitchen.screenshot({path:'scratch/payment-kitchen.png'});
     await customer.screenshot({path:'scratch/payment-customer.png'});
   }finally{await browser.close();}

@@ -440,6 +440,20 @@ export async function POST(request: Request) {
       }
     }
 
+    if (body.paymentMethod !== undefined && !['cash', 'online'].includes(body.paymentMethod)) {
+      return NextResponse.json({ error: 'Invalid payment method' }, { status: 400 });
+    }
+    if (body.paymentMethod === 'cash') {
+      const order = await createOrder({
+        tableNumber: targetTable, tableKey, sessionId: effectiveSessionId,
+        customerName, customerPhone: cleanPhone, customerFlat: customerFlat?.trim() || undefined,
+        idempotencyKey, customerLat, customerLng, distanceMeters,
+        items: validatedItems, subtotal: serverSubtotal, taxAmount: serverTax, total: serverTotal,
+        specialInstructions: ['Payment method: Cash', specialInstructions || ''].filter(Boolean).join('\n'),
+        isPaid: false,
+      });
+      return NextResponse.json({ success: true, order: publicOrder(order) });
+    }
     const checkout = await beginPaymentCheckout({
       table_number: String(targetTable),
       table_key: tableKey,
@@ -497,6 +511,9 @@ export async function PATCH(request: Request) {
 
     // ── 1. BILL SETTLEMENT (CUSTOMER PAID) ──
     if (action === 'settle_bill') {
+      if (!verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Only admin can record payment collection' }, { status: 403 });
+      const adminToken = getTokenFromRequest(request, 'oz_admin_token');
+      const adminName = (adminToken && verifyToken(adminToken)?.name) || 'Admin';
       const order = await getOrderById(id);
       if (!order) {
         return NextResponse.json({ error: 'Order not found' }, { status: 404 });
@@ -507,10 +524,10 @@ export async function PATCH(request: Request) {
         {
           isPaid: true,
           paidAt: Date.now(),
-          settledBy: staffName || 'Kitchen Staff',
+          settledBy: adminName,
         },
-        'kitchen',
-        staffName || 'Kitchen Staff'
+        'admin',
+        adminName
       );
 
       return NextResponse.json({
@@ -522,6 +539,7 @@ export async function PATCH(request: Request) {
 
     // ── 2. RECEIPT EDITING BY KITCHEN / STAFF ──
     if (action === 'edit_receipt') {
+      if (updates && ['isPaid', 'paidAt', 'settledBy'].some(key => key in updates) && !verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Only admin can record payment collection' }, { status: 403 });
       const order = await getOrderById(id);
       if (!order) {
         return NextResponse.json({ error: 'Order not found' }, { status: 404 });
