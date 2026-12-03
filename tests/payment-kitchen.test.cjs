@@ -20,6 +20,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     const verified=await response;assert(verified.ok(),await verified.text());
     const order=(await verified.json()).order;assert.equal(order.isPaid,!cash);assert.equal(order.items[0].id,'fb-1');assert(!order.customerFlat);
     await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Unsettled' : 'Paid');
+    await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
     const staff=await browser.newContext({baseURL});
     assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}})).ok());
     assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}})).ok());
@@ -32,6 +33,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     for(const [width,height] of [[390,844],[844,390],[1440,900]]){
       await kitchen.setViewportSize({width,height});
       await card.getByRole('button',{name:'View Bill',exact:true}).click();
+      await expect(kitchen.locator('.kot-print-area')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
       await expect(kitchen.getByRole('button',{name:'Edit Receipt',exact:true})).toHaveCount(0);
       await expect(kitchen.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
       await kitchen.getByRole('button',{name:'Print Receipt',exact:true}).click();
@@ -67,12 +69,14 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     assert.equal(ledger.find(o=>o.id===order.id).isPaid,!cash);
     assert.equal(ledger.find(o=>o.id===order.id).printedAt,printed.printedAt);
     if(cash){
-      await admin.getByTitle('Bill Settlement & Floor Collections').click();
-      const cashCard=admin.locator('.admin-settlement-order-card').filter({hasText:order.orderNumber});
+      await expect(admin.getByTitle('Bill Settlement & Floor Collections')).toHaveCount(0);
+      await admin.getByRole('button',{name:'Live Orders',exact:false}).first().click();
+      const cashCard=admin.locator('tr').filter({hasText:order.orderNumber}).first();
       await expect(cashCard).toBeVisible();
       admin.on('dialog',dialog=>dialog.accept());
       const saved=admin.waitForResponse(r=>r.url().endsWith('/api/orders')&&r.request().method()==='PATCH');
-      await cashCard.getByRole('button',{name:'Mark Settled'}).click();
+      await cashCard.getByRole('button',{name:'Receipt',exact:true}).click();
+      await admin.getByRole('button',{name:'Cash received',exact:true}).click();
       const settled=await saved;
       assert(settled.ok(),await settled.text());
       await expect(customer.locator('.bottom-sheet')).toContainText('Paid',{timeout:15000});

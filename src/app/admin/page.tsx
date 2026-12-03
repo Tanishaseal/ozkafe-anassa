@@ -1,4 +1,6 @@
 'use client';
+import { isAuditOwner } from '@/lib/auditAccess';
+import { paymentModeLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 import MenuImageField from '@/components/MenuImageField';
@@ -39,9 +41,9 @@ export default function AdminPage() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
   // ── NAVIGATION & LAYOUT STATES ──
-  // Sections: Dashboard (Home), Live Orders, Bill Settlement, Menu Management (with Food Inventories), Staff Schedule, Analytics + Settings, Tables, Logs
+  // Sections: Dashboard (Home), Live Orders, Menu Management (with Food Inventories), Staff Schedule, Analytics + Settings, Tables, Logs
   const [activeTab, setActiveTab] = useState<
-    'dashboard' | 'live-orders' | 'bill-settlement' | 'menu' | 'staff' | 'analytics' | 'settings' | 'tables' | 'logs'
+    'dashboard' | 'live-orders' | 'menu' | 'staff' | 'analytics' | 'settings' | 'tables' | 'logs'
   >('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
@@ -86,6 +88,10 @@ export default function AdminPage() {
   const [deleteError, setDeleteError] = useState('');
   const [staff, setStaff] = useState<StaffShift[]>([]);
   const [tablesList, setTablesList] = useState<{ tableNumber: number; label: string; secretKey: string; isActive: boolean }[]>([]);
+  const [auditLocked, setAuditLocked] = useState(true);
+  const [auditCode, setAuditCode] = useState('');
+  const [auditMessage, setAuditMessage] = useState('');
+  const [auditBusy, setAuditBusy] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [dbStatus, setDbStatus] = useState<{ isConfigured: boolean; provider: string } | null>(null);
 
@@ -158,8 +164,6 @@ export default function AdminPage() {
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
   const [orderMonthFilter, setOrderMonthFilter] = useState('all');
   const [auditActorFilter, setAuditActorFilter] = useState('all');
-  const [settlementSearch, setSettlementSearch] = useState('');
-  const [settlementTableFilter, setSettlementTableFilter] = useState<'all' | 'table' | 'takeaway'>('all');
 
   // Edit Menu Item Form
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -293,11 +297,25 @@ export default function AdminPage() {
     }
   }, []);
 
+  const verifyAuditAccess = async (action: 'send_code' | 'verify_code') => {
+    setAuditBusy(true); setAuditMessage('');
+    try {
+      const res = await fetch('/api/audit-logs', {method:'POST',headers:{'Content-Type':'application/json',...getAdminAuthHeaders()},body:JSON.stringify({action,code:auditCode})});
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Verification failed');
+      setAuditMessage(data.message || 'Email verified.');
+      if(action === 'verify_code') {setAuditCode(''); await fetchAuditLogs();}
+    } catch(error){setAuditMessage(error instanceof Error ? error.message : 'Verification failed');}
+    finally{setAuditBusy(false);}
+  };
+
   const fetchAuditLogs = async () => {
     if (isFetchingLogsRef.current) return;
     isFetchingLogsRef.current = true;
     try {
       const res = await fetch('/api/audit-logs', { headers: getAdminAuthHeaders() });
+      if (!res.ok) { setAuditLocked(true); setAuditLogs([]); return; }
+      setAuditLocked(false);
       if (res.ok) {
         const data = await res.json();
         if (data.logs) setAuditLogs(data.logs);
@@ -376,16 +394,6 @@ export default function AdminPage() {
         if (res.ok) {
           const data = await res.json();
           if (data.authenticated && data.staff) {
-            // STRICT PROHIBITION: mamonix109@gmail.com is strictly prohibited from Admin
-            if (data.staff.email?.toLowerCase().trim() === 'mamonix109@gmail.com') {
-              setIsAuthenticated(false);
-              setCurrentUser(null);
-              localStorage.removeItem('oz_admin_token');
-              localStorage.removeItem('anassa_admin_session');
-              await fetch('/api/admin/auth', { method: 'DELETE', headers: getAdminAuthHeaders() });
-              alert('Access denied: mamonix109@gmail.com is strictly prohibited from accessing the Admin panel.');
-              return;
-            }
             setIsAuthenticated(true);
             setCurrentUser(data.staff);
             if (data.staff.preferences?.theme) {
@@ -406,6 +414,10 @@ export default function AdminPage() {
     } finally {
       setIsAuthenticated(false);
       setCurrentUser(null);
+      setAuditLogs([]);
+      setAuditLocked(true);
+      setAuditCode('');
+      setActiveTab('dashboard');
       setIsAccountPanelOpen(false);
     }
   };
@@ -724,7 +736,6 @@ export default function AdminPage() {
     const previousReceipt = selectedReceiptOrder;
     const settledUpdates = {
       isPaid: true,
-      settlementStatus: 'paid' as const,
       paidAt: Date.now(),
       settledBy: currentUser?.name || 'Admin',
     };
@@ -734,7 +745,7 @@ export default function AdminPage() {
     if (selectedReceiptOrder?.id === orderId) {
       setSelectedReceiptOrder((prev) => (prev ? { ...prev, ...settledUpdates } : null));
     }
-    setSaveSuccessMsg('✓ Bill marked as settled and payment verified!');
+    setSaveSuccessMsg('Cash payment recorded on the bill.');
     setTimeout(() => setSaveSuccessMsg(''), 4000);
     logOptimisticSuccess('Admin Bill Marked Settled Instantly', { orderId });
 
@@ -1502,29 +1513,7 @@ export default function AdminPage() {
   const receivedOrders = useMemo(() => orders.filter((o) => o.status === 'received' && !o.isDeleted), [orders]);
   const preparingOrders = useMemo(() => orders.filter((o) => o.status === 'preparing' && !o.isDeleted), [orders]);
   const readyOrders = useMemo(() => orders.filter((o) => o.status === 'ready' && !o.isDeleted), [orders]);
-  const unsettledOrders = useMemo(() => orders.filter((o) => o.status !== 'cancelled' && !o.isPaid && !o.isDeleted), [orders]);
 
-  const filteredSettlementOrders = useMemo(() => {
-    return unsettledOrders.filter((ord) => {
-      if (settlementTableFilter === 'table') {
-        const isTakeaway = ord.tableNumber === 0 || String(ord.tableNumber).toLowerCase() === 'takeaway';
-        if (isTakeaway) return false;
-      } else if (settlementTableFilter === 'takeaway') {
-        const isTakeaway = ord.tableNumber === 0 || String(ord.tableNumber).toLowerCase() === 'takeaway';
-        if (!isTakeaway) return false;
-      }
-
-      if (settlementSearch.trim()) {
-        const q = settlementSearch.toLowerCase().trim();
-        const num = (ord.orderNumber || '').toLowerCase();
-        const name = (ord.customerName || '').toLowerCase();
-        const phone = (ord.customerPhone || '').toLowerCase();
-        const flat = (ord.customerFlat || '').toLowerCase();
-        return num.includes(q) || name.includes(q) || phone.includes(q) || flat.includes(q);
-      }
-      return true;
-    });
-  }, [unsettledOrders, settlementTableFilter, settlementSearch]);
 
   // ── PIN AUTHENTICATION GATE ──
   if (!isAuthenticated) {
@@ -1613,26 +1602,6 @@ export default function AdminPage() {
             <span className="admin-nav-label">Live Orders</span>
             {(receivedOrders.length + preparingOrders.length) > 0 && (
               <span className="admin-nav-badge">{receivedOrders.length + preparingOrders.length}</span>
-            )}
-          </button>
-
-          {/* 2b. Bill Settlement */}
-          <button
-            onClick={() => { setActiveTab('bill-settlement'); setIsMobileSidebarOpen(false); }}
-            className={`admin-nav-item ${activeTab === 'bill-settlement' ? 'active' : ''}`}
-            title="Bill Settlement & Floor Collections"
-          >
-            <div className="admin-nav-icon">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="2" y="4" width="20" height="16" rx="2" />
-                <line x1="2" y1="10" x2="22" y2="10" />
-                <line x1="6" y1="14" x2="8" y2="14" />
-                <line x1="12" y1="14" x2="16" y2="14" />
-              </svg>
-            </div>
-            <span className="admin-nav-label">Bill Settlement</span>
-            {unsettledOrders.length > 0 && (
-              <span className="admin-nav-badge amber">{unsettledOrders.length}</span>
             )}
           </button>
 
@@ -1727,6 +1696,7 @@ export default function AdminPage() {
           </button>
 
           {/* 9. Security Audit Logs */}
+          {isAuditOwner(currentUser?.email) && (
           <button
             onClick={() => { setActiveTab('logs'); setIsMobileSidebarOpen(false); }}
             className={`admin-nav-item ${activeTab === 'logs' ? 'active' : ''}`}
@@ -1739,6 +1709,7 @@ export default function AdminPage() {
             </div>
             <span className="admin-nav-label">Audit Logs</span>
           </button>
+          )}
         </nav>
 
         {/* Sidebar Footer */}
@@ -1777,7 +1748,6 @@ export default function AdminPage() {
               <h1 className="admin-header-title">
                 {activeTab === 'dashboard' && <><span className="title-full">Dashboard Overview</span><span className="title-short">Dashboard</span></>}
                 {activeTab === 'live-orders' && <><span className="title-full">Live Orders Feed & KDS</span><span className="title-short">Live Orders</span></>}
-                {activeTab === 'bill-settlement' && <><span className="title-full">Bill Settlement & Floor Collections</span><span className="title-short">Bill Settlement</span></>}
                 {activeTab === 'menu' && <><span className="title-full">Menu & Stock Control</span><span className="title-short">Menu</span></>}
                 {activeTab === 'staff' && <><span className="title-full">Floor & Kitchen Staff</span><span className="title-short">Staff</span></>}
                 {activeTab === 'analytics' && <><span className="title-full">Financial Records & Analytics</span><span className="title-short">Analytics</span></>}
@@ -2049,9 +2019,9 @@ export default function AdminPage() {
                 {/* Metric 2: Active Orders */}
                 <div
                   className="admin-metric-card"
-                  onClick={() => unsettledOrders.length > 0 ? setActiveTab('bill-settlement') : setActiveTab('live-orders')}
+                  onClick={() => setActiveTab('live-orders')}
                   style={{ cursor: 'pointer' }}
-                  title="Click to view live orders / bill settlements"
+                  title="Click to view live orders"
                 >
                   <div className="admin-metric-top">
                     <span className="admin-metric-label">Active Orders</span>
@@ -2064,15 +2034,11 @@ export default function AdminPage() {
                   </div>
                   <div className="admin-metric-value" style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
                     <span>{receivedOrders.length + preparingOrders.length + readyOrders.length}</span>
-                    {unsettledOrders.length > 0 && (
-                      <span style={{ fontSize: 12, fontWeight: 800, color: '#B45309', background: '#FDF4E7', padding: '2px 8px', borderRadius: 12, border: '1px solid #F5DEB3' }}>
-                        +{unsettledOrders.length} to settle
-                      </span>
-                    )}
+
                   </div>
                   <div className="admin-metric-bottom">
                     <span className="admin-metric-subtext">
-                      {preparingOrders.length} preparing · {readyOrders.length} ready {unsettledOrders.length > 0 ? `· ${unsettledOrders.length} pending bill` : ''}
+                      {preparingOrders.length} preparing · {readyOrders.length} ready
                     </span>
                   </div>
                 </div>
@@ -2358,7 +2324,7 @@ export default function AdminPage() {
                               <button
                                 onClick={() => handleUpdateOrderStatus(ord.id, 'served')}
                                 className="admin-btn-action complete"
-                                title="Mark served and move to Bill Settlement"
+                                title="Mark order served"
                               >
                                 Complete / Served
                               </button>
@@ -2377,99 +2343,7 @@ export default function AdminPage() {
                   </div>
                 </div>
 
-                {/* Column 4: Bill Settlement */}
-                <div className="admin-kanban-column admin-kanban-column-settlement">
-                  <div className="admin-column-header">
-                    <span className="admin-column-title">
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#C59A6F', display: 'inline-block' }} />
-                      Bill Settlement
-                    </span>
-                    <span className="admin-column-pill" style={{ background: '#FDF4E7', color: '#7C4A1E', borderColor: '#F5DEB3' }}>
-                      {unsettledOrders.length}
-                    </span>
-                  </div>
 
-                  <div className="admin-order-cards-list">
-                    {unsettledOrders.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '36px 12px', color: 'var(--adm-text-muted)', fontSize: 13 }}>
-                        <div style={{ fontSize: 24, marginBottom: 8 }}><Icon name="card" /></div>
-                        <div style={{ fontWeight: 600 }}>No bills awaiting settlement</div>
-                        <div style={{ fontSize: 11, marginTop: 4, opacity: 0.8 }}>
-                          Orders move here after being served until payment is confirmed.
-                        </div>
-                      </div>
-                    ) : (
-                      unsettledOrders.map((ord) => {
-                        const elapsed = getElapsedMinutes(ord.createdAt);
-                        return (
-                          <div key={ord.id} className="admin-order-card admin-order-card-settlement">
-                            <div className="admin-order-top">
-                              <span className="admin-order-num">{ord.orderNumber}</span>
-                              <span className="admin-order-table-badge" style={{ background: '#FDF4E7', color: '#7C4A1E', border: '1px solid #F5DEB3' }}>
-                                {ord.tableNumber === 0 || String(ord.tableNumber).toLowerCase() === 'takeaway'
-                                  ? 'Takeaway'
-                                  : `Table ${ord.tableNumber}`}
-                              </span>
-                              <span className="admin-order-timer"><Icon name="clock" /> {elapsed}m</span>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--adm-text-muted)', margin: '4px 0 6px 0' }}>
-                              <span><Icon name="calendar" /> {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                              <span>•</span>
-                              <span><Icon name="clock" /> {new Date(ord.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                            </div>
-
-                            <div className="admin-order-customer">
-                              <strong>{ord.customerName}</strong> ({ord.customerPhone})
-                              {ord.customerFlat && ` · Flat ${ord.customerFlat}`}
-                            </div>
-
-                            <div className="admin-order-items-preview">
-                              {ord.items.map((it, idx) => (
-                                <div key={idx} className="admin-order-item-row">
-                                  <span>{it.quantity}x {it.name}</span>
-                                  <strong>₹{(Number(it.price) * Number(it.quantity)).toFixed(2)}</strong>
-                                </div>
-                              ))}
-                            </div>
-
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 0', borderTop: '1px dashed var(--adm-border)', marginTop: 4, fontWeight: 700, fontSize: 13 }}>
-                              <span style={{ color: 'var(--adm-text-secondary)' }}>Total Payable:</span>
-                              <span style={{ color: 'var(--adm-terracotta)', fontSize: 15, fontWeight: 800 }}>₹{ord.total.toFixed(2)}</span>
-                            </div>
-
-                            <div className="admin-order-card-actions" style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                              <button
-                                onClick={() => handleSettleOrderBill(ord.id)}
-                                className="admin-btn-action settle"
-                                style={{ flex: 1.8 }}
-                                title="Confirm payment collected and settle bill"
-                              >
-                                <Icon name="card" /> Mark Settled
-                              </button>
-                              <button
-                                onClick={() => setSelectedReceiptOrder(ord)}
-                                className="admin-btn-action receipt"
-                                title="Print thermal receipt"
-                                style={{ flex: 1 }}
-                              >
-                                <Icon name="receipt" /> Bill
-                              </button>
-                              <button
-                                onClick={() => handleOpenEditReceipt(ord)}
-                                className="admin-btn-action"
-                                title="Edit receipt items and rates"
-                                style={{ flex: 1, background: 'var(--adm-surface-dim)', color: 'var(--adm-text-main)', border: '1px solid var(--adm-border)' }}
-                              >
-                                <Icon name="edit" /> Edit
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
               </div>
             </div>
           )}
@@ -2698,7 +2572,7 @@ export default function AdminPage() {
                                       </span>
                                     ) : (
                                       <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FEF3C7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                                        <Icon name="clock" /> UNSETTLED
+                                        <Icon name="clock" /> UNPAID
                                       </span>
                                     )}
                                   </div>
@@ -2774,199 +2648,6 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 2B: DEDICATED BILL SETTLEMENT
               ══════════════════════════════════════════ */}
-          {activeTab === 'bill-settlement' && (
-            <div>
-              {/* Top Overview Cards */}
-              <div className="admin-settlement-stats-grid">
-                <div className="admin-metric-card">
-                  <div className="admin-metric-top">
-                    <span className="admin-metric-label">Unsettled Bills</span>
-                    <div className="admin-metric-icon-wrap" style={{ background: '#FDF4E7', color: '#B45309' }}>
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="2" y="4" width="20" height="16" rx="2" />
-                        <line x1="2" y1="10" x2="22" y2="10" />
-                        <line x1="6" y1="14" x2="8" y2="14" />
-                        <line x1="12" y1="14" x2="16" y2="14" />
-                      </svg>
-                    </div>
-                  </div>
-                  <div className="admin-metric-value">{unsettledOrders.length}</div>
-                  <div className="admin-metric-bottom">
-                    <span className="admin-metric-subtext">Awaiting payment collection</span>
-                  </div>
-                </div>
-
-                <div className="admin-metric-card">
-                  <div className="admin-metric-top">
-                    <span className="admin-metric-label">Total Amount Pending</span>
-                    <div className="admin-metric-icon-wrap terracotta">
-                      <span style={{ fontSize: 16, fontWeight: 800 }}>₹</span>
-                    </div>
-                  </div>
-                  <div className="admin-metric-value">
-                    ₹{unsettledOrders.reduce((sum, o) => sum + (o.total || 0), 0).toFixed(2)}
-                  </div>
-                  <div className="admin-metric-bottom">
-                    <span className="admin-metric-subtext">Across {unsettledOrders.length} orders</span>
-                  </div>
-                </div>
-
-                <div className="admin-metric-card">
-                  <div className="admin-metric-top">
-                    <span className="admin-metric-label">Settled Today</span>
-                    <div className="admin-metric-icon-wrap matcha">
-                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <polyline points="20 6 9 17 4 12"></polyline>
-                      </svg>
-                    </div>
-                  </div>
-                  <div className="admin-metric-value">
-                    {orders.filter((o) => {
-                      if (!o.isPaid || !o.paidAt) return false;
-                      const d = new Date(o.paidAt);
-                      const today = new Date();
-                      return d.toDateString() === today.toDateString();
-                    }).length}
-                  </div>
-                  <div className="admin-metric-bottom">
-                    <span className="admin-metric-subtext">Completed transactions</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Toolbar & Filter */}
-              <div className="admin-card" style={{ marginBottom: 20 }}>
-                <div className="admin-table-toolbar">
-                  <div className="admin-table-filters" style={{ flexWrap: 'wrap', gap: 8 }}>
-                    <input
-                      type="text"
-                      placeholder="Search bill by order #, guest name, phone, flat..."
-                      value={settlementSearch}
-                      onChange={(e) => setSettlementSearch(e.target.value)}
-                      className="admin-form-input"
-                      style={{ minWidth: 260 }}
-                    />
-                    <select
-                      value={settlementTableFilter}
-                      onChange={(e) => setSettlementTableFilter(e.target.value as 'all' | 'table' | 'takeaway')}
-                      className="admin-form-select"
-                    >
-                      <option value="all">All Order Types</option>
-                      <option value="table">Dine-in / Tables</option>
-                      <option value="takeaway">Takeaway & In-Flat</option>
-                    </select>
-                  </div>
-                  <div className="admin-table-actions">
-                    <button
-                      onClick={() => fetchAdminData(true)}
-                      disabled={isManualRefreshingAdmin || adminRefreshCooldown > 0}
-                      className="admin-btn-gps-calibrate"
-                      title={adminRefreshCooldown > 0 ? `Please wait ${adminRefreshCooldown}s before refreshing again` : "Refresh bill settlement list"}
-                      style={{
-                        opacity: (isManualRefreshingAdmin || adminRefreshCooldown > 0) ? 0.7 : 1,
-                        cursor: (isManualRefreshingAdmin || adminRefreshCooldown > 0) ? 'not-allowed' : 'pointer'
-                      }}
-                    >
-                      <IconText>{isManualRefreshingAdmin ? '⏳ Refreshing...' : adminRefreshSuccess ? '✓ Updated' : '🔄 Refresh'}</IconText>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Unsettled Bills List / Grid */}
-              {filteredSettlementOrders.length === 0 ? (
-                <div className="admin-card" style={{ textAlign: 'center', padding: '60px 20px', color: 'var(--adm-text-muted)' }}>
-                  <div style={{ fontSize: 42, marginBottom: 12 }}><Icon name="sparkles" /></div>
-                  <h3 style={{ margin: '0 0 6px', color: 'var(--adm-text-main)', fontSize: 18, fontWeight: 700 }}>
-                    {unsettledOrders.length === 0 ? 'All Bills are Settled!' : 'No matching unsettled bills'}
-                  </h3>
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--adm-text-secondary)', maxWidth: 440, marginLeft: 'auto', marginRight: 'auto' }}>
-                    {unsettledOrders.length === 0
-                      ? 'All payments have been collected. Cash orders appear here until an admin confirms payment.'
-                      : 'Try clearing your search query or type filter.'}
-                  </p>
-                </div>
-              ) : (
-                <div className="admin-settlement-cards-grid">
-                  {filteredSettlementOrders.map((ord) => {
-                    const elapsed = getElapsedMinutes(ord.createdAt);
-                    return (
-                      <div key={ord.id} className="admin-settlement-order-card">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <span style={{ fontWeight: 800, fontSize: 15, color: 'var(--adm-text-main)' }}>
-                            {ord.orderNumber}
-                          </span>
-                          <span className="admin-order-table-badge" style={{ background: '#FDF4E7', color: '#7C4A1E', border: '1px solid #F5DEB3', fontWeight: 700 }}>
-                            {ord.tableNumber === 0 || String(ord.tableNumber).toLowerCase() === 'takeaway'
-                              ? 'Takeaway & In-Flat'
-                              : `Table ${ord.tableNumber}`}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--adm-text-muted)' }}>
-                          <span><Icon name="calendar" /> {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                          <span>•</span>
-                          <span><Icon name="clock" /> {new Date(ord.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                          <span>•</span>
-                          <span><Icon name="clock" /> {elapsed}m ago</span>
-                        </div>
-
-                        <div style={{ fontSize: 13, color: 'var(--adm-text-main)', borderTop: '1px solid var(--adm-border)', paddingTop: 8 }}>
-                          <strong>{ord.customerName}</strong>
-                          {ord.customerPhone && <span style={{ color: 'var(--adm-text-secondary)' }}> ({ord.customerPhone})</span>}
-                          {ord.customerFlat && <span style={{ color: 'var(--adm-terracotta)', fontWeight: 600 }}> · Flat {ord.customerFlat}</span>}
-                        </div>
-
-                        <div className="admin-order-items-preview">
-                          {ord.items.map((it, idx) => (
-                            <div key={idx} className="admin-order-item-row">
-                              <span>{it.quantity}x {it.name} {it.selectedSize && it.selectedSize !== 'Regular' ? `(${it.selectedSize})` : ''}</span>
-                              <strong>₹{(Number(it.price) * Number(it.quantity)).toFixed(2)}</strong>
-                            </div>
-                          ))}
-                        </div>
-
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 0', borderTop: '1px dashed var(--adm-border)', fontWeight: 700 }}>
-                          <span style={{ color: 'var(--adm-text-secondary)', fontSize: 13 }}>Total Payable:</span>
-                          <span style={{ color: 'var(--adm-terracotta)', fontSize: 18, fontWeight: 900 }}>
-                            ₹{ord.total.toFixed(2)}
-                          </span>
-                        </div>
-
-                        <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
-                          <button
-                            onClick={() => handleSettleOrderBill(ord.id)}
-                            className="admin-btn-action settle"
-                            style={{ flex: 2, height: 42, fontSize: 13.5, fontWeight: 700 }}
-                            title="Confirm payment collected and mark paid"
-                          >
-                            <Icon name="card" /> Mark Settled
-                          </button>
-                          <button
-                            onClick={() => setSelectedReceiptOrder(ord)}
-                            className="admin-btn-action receipt"
-                            style={{ flex: 1, height: 42, fontSize: 13 }}
-                            title="View & Print thermal receipt"
-                          >
-                            <Icon name="receipt" /> Bill
-                          </button>
-                          <button
-                            onClick={() => handleOpenEditReceipt(ord)}
-                            className="admin-btn-action"
-                            style={{ flex: 1, height: 42, fontSize: 13, background: 'var(--adm-surface-dim)', color: 'var(--adm-text-main)', border: '1px solid var(--adm-border)' }}
-                            title="Edit receipt items and customer details"
-                          >
-                            <Icon name="edit" /> Edit
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* ══════════════════════════════════════════
               TAB 3: MENU & STOCK MANAGEMENT
               ══════════════════════════════════════════ */}
@@ -3599,8 +3280,18 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 9: SECURITY AUDIT TRAIL
               ══════════════════════════════════════════ */}
-          {activeTab === 'logs' && (
+          {activeTab === 'logs' && isAuditOwner(currentUser?.email) && (
             <div>
+              {auditLocked && <div className="admin-card" style={{marginBottom:16}}>
+                <h3>Verify your email to view Audits &amp; Logs</h3>
+                <p>A code will be sent to {currentUser?.email}. Access lasts 30 minutes.</p>
+                <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
+                  <button className="admin-btn-primary" disabled={auditBusy} onClick={() => verifyAuditAccess('send_code')}>Send email code</button>
+                  <input aria-label="Audit verification code" className="admin-form-input" style={{maxWidth:220}} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={auditCode} onChange={e=>setAuditCode(e.target.value.replace(/\D/g,''))} placeholder="6-digit email code" />
+                  <button className="admin-btn-primary" disabled={auditBusy || auditCode.length!==6} onClick={() => verifyAuditAccess('verify_code')}>Verify code</button>
+                </div>
+                <p role="status">{auditMessage}</p>
+              </div>}
               <div className="admin-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
                   <div style={{ display: 'flex', gap: 10 }}>
@@ -3646,7 +3337,7 @@ export default function AdminPage() {
                                 {log.actor.toUpperCase()}
                               </span>
                             </td>
-                            <td><strong>{log.action}</strong></td>
+                            <td><strong>{log.action === 'BILL_SETTLED' ? 'Cash payment recorded' : log.action.toLowerCase().replaceAll('_', ' ')}</strong></td>
                             <td style={{ maxWidth: 320 }}>{log.details}</td>
                             <td style={{ fontSize: 12 }}><code>{log.ipAddress || '127.0.0.1'}</code></td>
                           </tr>
@@ -4249,6 +3940,7 @@ export default function AdminPage() {
                     })}
                   </div>
 
+                  <div style={{ fontSize: 12, marginBottom: 8 }}>Payment mode: {paymentModeLabel(selectedReceiptOrder)}<br />Payment status: {selectedReceiptOrder.isPaid ? 'Paid' : 'Unpaid'}{selectedReceiptOrder.isPaid && selectedReceiptOrder.paidAt && <><br />Paid at: {new Date(selectedReceiptOrder.paidAt).toLocaleString('en-IN')}</>}</div>
                   {/* PRICES, GST & TOTAL */}
                   <div style={{ padding: '12px 0', fontSize: 11.5 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -4313,7 +4005,7 @@ export default function AdminPage() {
                     style={{ height: 44, padding: '0 14px', fontSize: 13, fontWeight: 800, background: '#15803D', color: '#FFF', border: 'none', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
                   >
                     <span><Icon name="check" /></span>
-                    <span>Settle Bill</span>
+                    <span>Cash received</span>
                   </button>
                 )}
                 <button

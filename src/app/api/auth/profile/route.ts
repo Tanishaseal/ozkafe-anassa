@@ -1,3 +1,4 @@
+import { canReadAudits } from '@/lib/auditAuth';
 import { NextResponse } from 'next/server';
 import { verifyToken, getTokenFromRequest } from '@/lib/auth';
 import { getStaffUsers, updateStaffProfile, updateStaffMasterPin } from '@/lib/staffUsers';
@@ -67,12 +68,13 @@ export async function PATCH(request: Request) {
 
     // If changing PIN:
     if (newPin) {
+      if (!canReadAudits(request)) return NextResponse.json({error:'Verify owner email in Audits & Logs before changing the shared PIN.'},{status:403});
       if (!/^\d{4}$/.test(String(newPin).trim())) {
         return NextResponse.json({ error: 'New PIN must be exactly 4 numeric digits.' }, { status: 400 });
       }
 
       if (user.hasCustomPin) {
-        if (String(currentPin).trim() !== user.masterPin) {
+        if (String(currentPin).trim() !== (await getStaffUsers()).find(u => u.email === 'tanishaseal20@gmail.com')?.masterPin) {
           return NextResponse.json({ error: 'Current PIN is incorrect.' }, { status: 400 });
         }
       }

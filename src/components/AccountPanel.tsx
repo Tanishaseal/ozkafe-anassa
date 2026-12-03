@@ -224,7 +224,7 @@ export default function AccountPanel({
         </div>
 
         {/* QUICK CONSOLE SWITCHER (FOR MULTI-ROLE / TANISHA SEAL) */}
-        {isSuperAdmin && (
+        {user.roles.includes('admin') && user.roles.includes('kitchen') && (
           <div
             style={{
               padding: '12px 20px',
@@ -237,7 +237,7 @@ export default function AccountPanel({
           >
             <div>
               <div style={{ fontSize: 11.5, fontWeight: 700, color: '#C25E38', textTransform: 'uppercase' }}>
-                Master Access Enabled
+                Staff Console Access
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--adm-text-secondary, #4A3F35)' }}>
                 Currently in: <strong>{currentConsole === 'admin' ? 'Floor Admin' : 'Kitchen KDS'}</strong>
@@ -361,15 +361,7 @@ export default function AccountPanel({
               <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 6 }}>
                 Access Permissions
               </label>
-              {user.email.toLowerCase().trim() === 'mamonix109@gmail.com' ? (
-                <div style={{ fontSize: 11.5, color: '#92400E', background: '#FEF3C7', border: '1px solid #FDE68A', padding: '8px 12px', borderRadius: 8, fontWeight: 700, lineHeight: 1.4 }}>
-                  <Icon name="shield" /> <strong>Kitchen Lead</strong> · Assigned exclusively to Kitchen Display System (Admin access strictly prohibited).
-                </div>
-              ) : (
-                <div style={{ fontSize: 11.5, color: '#15803D', background: '#DCFCE7', border: '1px solid #BBF7D0', padding: '8px 12px', borderRadius: 8, fontWeight: 700, lineHeight: 1.4 }}>
-                  <Icon name="crown" /> <strong>Super Admin & Founder</strong> · Full master clearance for Floor Admin, Menus, Receipts & Kitchen Display.
-                </div>
-              )}
+              <div style={{fontSize:12,padding:12}}><Icon name="shield" /> Admin and Kitchen access. Audit logs require owner email verification.</div>
             </div>
 
             {profileError && (

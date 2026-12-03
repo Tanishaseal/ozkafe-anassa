@@ -1,3 +1,4 @@
+import { canReadAudits } from '@/lib/auditAuth';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
@@ -106,6 +107,7 @@ export async function POST(request: Request) {
 
     // Action 1: Purge all orders and logs for live launch
     if (action === 'purge_database' || body.action === 'purge_database') {
+      if (!canReadAudits(request)) return NextResponse.json({error:'Verified owner access required'},{status:403});
       const result = await purgeAllOrdersAndLogs();
       return NextResponse.json({
         success: true,
@@ -258,6 +260,7 @@ export async function DELETE(request: Request) {
     }
 
     if (action === 'purge_database') {
+      if (!canReadAudits(request)) return NextResponse.json({error:'Verified owner access required'},{status:403});
       const result = await purgeAllOrdersAndLogs();
       return NextResponse.json({ 
         success: true, 

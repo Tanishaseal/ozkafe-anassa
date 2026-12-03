@@ -94,6 +94,9 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     await json(await admin.post('/api/admin?action=update_staff', { data: { id: stats.staff[0].id, status: 'break' } }));
     assert.equal((await json(await admin.get('/api/admin'))).staff[0].status, 'break');
     const profile = await json(await admin.patch('/api/auth/profile', { data: { name: 'Tanisha Seal' } })); assert.equal(profile.user.masterPin, undefined);
+    assert.equal((await admin.patch('/api/auth/profile', { data: { currentPin: '1234', newPin: '6789' } })).status(),403);
+    const challenge=await json(await admin.post('/api/audit-logs',{data:{action:'send_code'}}));
+    await json(await admin.post('/api/audit-logs',{data:{action:'verify_code',code:challenge.previewOtp}}));
     await json(await admin.patch('/api/auth/profile', { data: { currentPin: '1234', newPin: '6789' } }));
     assert.equal((await guest.post('/api/auth/otp', { data: { action: 'login_with_pin', identifier: 'tanishaseal20@gmail.com', pin: '1234', consoleType: 'admin' } })).status(), 401);
     await json(await admin.patch('/api/auth/profile', { data: { currentPin: '6789', newPin: '1234' } }));

@@ -1,4 +1,5 @@
 'use client';
+import { paymentModeLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 
@@ -91,6 +92,8 @@ export default function KitchenDashboard() {
     const timer = setTimeout(() => {setPrintRequested(false); window.print();}, 250);
     return () => clearTimeout(timer);
   }, [printRequested, printOrder]);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const ordersInitializedRef = useRef(false);
   const previousOrderIdsRef = useRef<Set<string>>(new Set());
 
   // Unlock Web Audio API on first user gesture
@@ -99,20 +102,21 @@ export default function KitchenDashboard() {
       try {
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         if (AudioCtx) {
-          const dummy = new AudioCtx();
+          const dummy = audioContextRef.current || new AudioCtx();
+          audioContextRef.current = dummy;
           if (dummy.state === 'suspended') {
             dummy.resume().catch(() => {});
           }
         }
       } catch {}
-      window.removeEventListener('click', unlockAudio);
-      window.removeEventListener('touchstart', unlockAudio);
     };
     window.addEventListener('click', unlockAudio);
     window.addEventListener('touchstart', unlockAudio);
     return () => {
       window.removeEventListener('click', unlockAudio);
       window.removeEventListener('touchstart', unlockAudio);
+      void audioContextRef.current?.close().catch(() => {});
+      audioContextRef.current = null;
     };
   }, []);
 
@@ -231,15 +235,16 @@ export default function KitchenDashboard() {
         const currentIds = new Set(data.map((o) => o.id));
         let hasNew = false;
         data.forEach((o) => {
-          if (o.status === 'received' && !previousOrderIdsRef.current.has(o.id)) {
+          if (o.status === 'received' && !o.printedAt && !previousOrderIdsRef.current.has(o.id)) {
             hasNew = true;
           }
         });
 
-        if (hasNew && previousOrderIdsRef.current.size > 0 && soundEnabled) {
+        if (hasNew && ordersInitializedRef.current && soundEnabled) {
           playChime();
         }
 
+        ordersInitializedRef.current = true;
         previousOrderIdsRef.current = currentIds;
         setOrders(data);
         setRecentServed(prev => prev.filter(o => data.some(live => live.id === o.id)).map(o => data.find(live => live.id === o.id) || o));
@@ -572,15 +577,14 @@ export default function KitchenDashboard() {
   };
 
   // Crisp Restaurant Order Notification Chime
-  const playChime = () => {
+  const playChime = async () => {
     if (!soundEnabled) return;
     try {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
-      const ctx = new AudioCtx();
-      if (ctx.state === 'suspended') {
-        ctx.resume().catch(() => {});
-      }
+      const ctx = audioContextRef.current || new AudioCtx();
+      audioContextRef.current = ctx;
+      if (ctx.state !== 'running') await ctx.resume();
 
       const now = ctx.currentTime;
 
@@ -1325,6 +1329,7 @@ export default function KitchenDashboard() {
                   </tbody>
                 </table>
 
+                <div style={{ fontSize: 12, marginBottom: 8 }}>Payment mode: {paymentModeLabel(printOrder)}</div>
                 {/* PRICES, GST & TOTAL */}
                 <div style={{ fontSize: 11.5, paddingBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>

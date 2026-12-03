@@ -16,6 +16,14 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     await json(await guest.get('/api/tables?table=Takeaway'));
     await json(await admin.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}}));
     await json(await admin.patch('/api/settings',{data:{orderCooldownSeconds:0,geofencingEnabled:false,isOpen:true}}));
+    const challenge=await json(await admin.post('/api/audit-logs',{data:{action:'send_code'}}));
+    await json(await admin.post('/api/audit-logs',{data:{action:'verify_code',code:challenge.previewOtp}}));
+    const audit=await json(await admin.get('/api/audit-logs'));
+    assert(audit.logs.some(log=>log.action==='SETTINGS_UPDATED'&&log.details.includes('tanishaseal20@gmail.com')));
+    const manual=(await json(await admin.post('/api/orders',{data:{action:'kitchen_custom_order',tableNumber:'Takeaway',customerName:'Manual Cash',customerPhone:'9999999910',items:[{id:'hc-3',name:'Americano',quantity:1,price:109}],subtotal:109,taxAmount:5.45,total:114.45,isPaid:false}}))).order;
+    const collected=(await json(await admin.patch('/api/orders',{data:{id:manual.id,action:'settle_bill'}}))).order;
+    assert.equal(collected.isPaid,true);assert.match(collected.specialInstructions,/Payment method: Cash/);
+    await json(await admin.delete('/api/orders?id='+manual.id+'&permanent=true'));
     const payload={tableNumber:'Takeaway',customerName:'Payment Test',customerPhone:'9999999991',customerFlat:'',items:[{id:'hc-3',quantity:1,price:1}],total:1,idempotencyKey:crypto.randomUUID()};
     const menu=await json(await guest.get('/api/menu'));
     const cashPayload={...payload,paymentMethod:'cash',isPaid:true,idempotencyKey:crypto.randomUUID()};

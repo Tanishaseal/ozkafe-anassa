@@ -5,25 +5,8 @@ import nodemailer from 'nodemailer';
 import { randomInt, createHash } from 'crypto';
 import { assertStorageConfigured } from './supabaseServer';
 
-// ── STRICT WHITELISTS OF AUTHORIZED IDENTIFIERS ──
-// For Admin: ONLY tanishaseal20@gmail.com — mamonix109@gmail.com is STRICTLY PROHIBITED.
-export const ALLOWED_ADMIN_EMAILS = [
-  'tanishaseal20@gmail.com',
-] as const;
-
-// For Kitchen: mamonix109@gmail.com (6289418003) & tanishaseal20@gmail.com (8902159596)
-export const ALLOWED_KITCHEN_IDENTIFIERS = [
-  'mamonix109@gmail.com',
-  '6289418003',
-  'tanishaseal20@gmail.com',
-  '8902159596',
-] as const;
-
-// Allowed Staff in the entire system: ONLY tanishaseal20@gmail.com and mamonix109@gmail.com
-export const ALLOWED_STAFF_EMAILS = [
-  'tanishaseal20@gmail.com',
-  'mamonix109@gmail.com',
-] as const;
+// Email OTP sign-in is reserved for owners; staff use the shared PIN.
+export const ALLOWED_ADMIN_EMAILS = ['tanishaseal20@gmail.com', 'sonmarinventure@gmail.com'];
 
 // ── CLEAN BASELINE AUTHORIZED USERS ──
 export const INITIAL_STAFF_USERS: StaffUser[] = [
@@ -48,7 +31,7 @@ export const INITIAL_STAFF_USERS: StaffUser[] = [
     email: 'mamonix109@gmail.com',
     phone: '6289418003',
     name: 'Mamoni',
-    roles: ['kitchen'], // Kitchen only — STRICTLY prohibited from Admin
+    roles: ['admin', 'kitchen'],
     badge: 'Kitchen Lead',
     masterPin: '1234',
     hasCustomPin: false,
@@ -119,23 +102,13 @@ export async function getStaffUsers(): Promise<StaffUser[]> {
         .maybeSingle().throwOnError();
 
       if (!error && data?.value && Array.isArray(data.value) && data.value.length > 0) {
-        const allowedEmails = ['tanishaseal20@gmail.com', 'mamonix109@gmail.com'];
-        const dbUsers: StaffUser[] = data.value
-          .filter((u: StaffUser) => allowedEmails.includes(u.email?.toLowerCase().trim()))
-          .map((u: StaffUser) => {
-            // STRICT GUARANTEE: mamonix109@gmail.com is strictly prohibited from having the admin role
-            if (u.email?.toLowerCase().trim() === 'mamonix109@gmail.com') {
-              return { ...u, roles: ['kitchen'] as StaffRole[] };
-            }
-            return u;
-          });
+        const dbUsers: StaffUser[] = data.value.filter((u: StaffUser) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email || '')).map((u: StaffUser) => ({...u, roles: ['admin', 'kitchen']}));
 
         const merged: StaffUser[] = [...INITIAL_STAFF_USERS];
         for (const u of dbUsers) {
           const idx = merged.findIndex((m) => m.email.toLowerCase() === u.email.toLowerCase());
-          if (idx >= 0) {
-            merged[idx] = { ...merged[idx], ...u };
-          }
+          if (idx >= 0) merged[idx] = { ...merged[idx], ...u };
+          else merged.push(u);
         }
         globalStore.__anassa_staff_users = merged;
         return merged;
@@ -183,7 +156,7 @@ export async function clearAllStaffUserData(): Promise<StaffUser[]> {
   await addAuditLog({
     actor: 'admin',
     action: 'SETTINGS_RESET',
-    details: 'All user entries reset to fresh baseline. Only tanishaseal20@gmail.com has Admin access; mamonix109@gmail.com is prohibited from Admin.',
+    details: 'All user entries reset to fresh baseline. Staff use the shared PIN for both panels.',
   });
 
   return freshUsers;
@@ -193,17 +166,7 @@ export async function clearAllStaffUserData(): Promise<StaffUser[]> {
  * Save staff users list to Supabase & memory
  */
 export async function saveStaffUsers(users: StaffUser[]): Promise<void> {
-  // Filter out any unauthorized entries before saving
-  const allowedEmails = ['tanishaseal20@gmail.com', 'mamonix109@gmail.com'];
-  const sanitized = users
-    .filter((u) => allowedEmails.includes(u.email?.toLowerCase().trim()))
-    .map((u) => {
-      // STRICT GUARANTEE: mamonix109@gmail.com is strictly prohibited from having the admin role
-      if (u.email?.toLowerCase().trim() === 'mamonix109@gmail.com') {
-        return { ...u, roles: ['kitchen'] as StaffRole[] };
-      }
-      return u;
-    });
+  const sanitized = users.filter(u => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email || '')).map(u => ({...u, roles: ['admin', 'kitchen'] as StaffRole[]}));
 
   assertStorageConfigured();
 
@@ -237,32 +200,15 @@ export async function findStaffUserByIdentifier(rawId: string): Promise<StaffUse
     if (userEmailNorm === norm) return u;
     if (userPhoneNorm && userPhoneNorm === norm) return u;
   }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(norm)) {
+    return {id:'staff_'+createHash('sha256').update(norm).digest('hex').slice(0,20),email:norm,phone:'',name:norm.split('@')[0],roles:['admin','kitchen'],badge:'Staff',masterPin:'',hasCustomPin:true,avatarInitials:norm.slice(0,2).toUpperCase(),avatarColor:'#5C381E'};
+  }
   return null;
 }
 
-/**
- * Strict check if a user has access to a specific console role:
- * For Admin: ONLY tanishaseal20@gmail.com!
- * mamonix109@gmail.com is STRICTLY PROHIBITED from accessing Admin!
- */
+/** Staff may access both consoles after shared-PIN authentication. */
 export function isUserAuthorizedForRole(user: StaffUser, role: StaffRole): boolean {
-  const emailNorm = user.email.toLowerCase().trim();
-
-  // mamonix109@gmail.com is STRICTLY prohibited from the admin panel
-  if (role === 'admin') {
-    if (emailNorm === 'mamonix109@gmail.com') return false;
-    return ALLOWED_ADMIN_EMAILS.some(email => email === emailNorm);
-  }
-
-  if (role === 'kitchen') {
-    const phoneNorm = user.phone ? normalizeIdentifier(user.phone) : '';
-    return (
-      ALLOWED_KITCHEN_IDENTIFIERS.some(identifier => identifier === emailNorm) ||
-      Boolean(phoneNorm && ALLOWED_KITCHEN_IDENTIFIERS.some(identifier => identifier === phoneNorm))
-    );
-  }
-
-  return false;
+  return ['admin', 'kitchen'].includes(role) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email);
 }
 
 /**
@@ -275,7 +221,9 @@ export async function updateStaffMasterPin(userId: string, newPin: string): Prom
   }
 
   const users = structuredClone(await getStaffUsers());
-  const target = users.find((u) => u.id === userId);
+  const requester = users.find(u => u.id === userId);
+  if (!requester || !ALLOWED_ADMIN_EMAILS.includes(requester.email)) return false;
+  const target = users.find(u => u.email === 'tanishaseal20@gmail.com');
   if (!target) return false;
 
   target.masterPin = cleanPin;
@@ -285,7 +233,7 @@ export async function updateStaffMasterPin(userId: string, newPin: string): Prom
   await addAuditLog({
     actor: target.roles.includes('admin') ? 'admin' : 'kitchen',
     action: 'SETTINGS_UPDATED',
-    details: `Master PIN updated for staff "${target.name}" (${target.email})`,
+    details: `Shared staff PIN updated by owner "${target.name}" (${target.email})`,
   });
 
   return true;
@@ -330,10 +278,6 @@ export async function generateAndSendOtp(
   identifier: string,
   consoleType: 'admin' | 'kitchen'
 ): Promise<{ success: boolean; previewOtp?: string; destinationType: 'email' | 'phone'; destinationMasked: string; message: string }> {
-  if (consoleType === 'admin' && user.email?.toLowerCase().trim() === 'mamonix109@gmail.com') {
-    throw new Error('Access denied: mamonix109@gmail.com is strictly prohibited from accessing the Admin panel.');
-  }
-
   // 6-digit cryptographic random OTP
   const otpCode = randomInt(100000, 1000000).toString();
   const exp = Date.now() + 10 * 60 * 1000; // 10 minutes
@@ -404,7 +348,7 @@ export async function generateAndSendOtp(
   if (!emailDispatched && !previewAllowed) throw new Error('Unable to deliver the security code. Configure SMTP or use your staff PIN.');
   await addAuditLog({
     actor: consoleType,
-    action: 'AUTH_ADMIN_SUCCESS',
+    action: 'AUTH_OTP_SENT',
     details: `Security OTP generated for ${user.name} (${destinationMasked}) - ${emailDispatched ? 'Dispatched via SMTP' : 'Instant ready'}`,
   });
 

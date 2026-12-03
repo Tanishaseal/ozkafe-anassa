@@ -1,3 +1,4 @@
+import { canReadAudits } from '@/lib/auditAuth';
 import { NextResponse } from 'next/server';
 import {
   findStaffUserByIdentifier,
@@ -6,6 +7,7 @@ import {
   verifyStaffOtp,
   updateStaffMasterPin,
   getStaffUsers,
+  saveStaffUsers,
   clearAllStaffUserData,
   ALLOWED_ADMIN_EMAILS,
 } from '@/lib/staffUsers';
@@ -27,7 +29,8 @@ export async function POST(request: Request) {
     // 0. ACTION: CLEAR ALL SAVED USER ENTRIES
     // ──────────────────────────────────────────
     if (action === 'clear_all_users') {
-      if (!verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      if (!verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({error:'Unauthorized'},{status:401});
+      if (!canReadAudits(request)) return NextResponse.json({ error: 'Verified owner access required' }, { status: 403 });
       const freshUsers = await clearAllStaffUserData();
       return NextResponse.json({
         success: true,
@@ -48,37 +51,7 @@ export async function POST(request: Request) {
       const role = consoleType === 'kitchen' ? 'kitchen' : 'admin';
       const cleanId = identifier.trim().toLowerCase();
 
-      // STRICT PROHIBITION: mamonix109@gmail.com is strictly prohibited from Admin
-      if (role === 'admin' && (cleanId === 'mamonix109@gmail.com' || cleanId === '6289418003')) {
-        await addAuditLog({
-          actor: 'admin',
-          action: 'AUTH_ADMIN_FAILED',
-          details: `Blocked prohibited Admin OTP attempt by mamonix109@gmail.com`,
-          ipAddress: ip,
-          userAgent,
-        });
-
-        return NextResponse.json(
-          { error: 'Access denied: mamonix109@gmail.com is strictly prohibited from accessing the Admin panel.' },
-          { status: 403 }
-        );
-      }
-
-      // STRICT ADMIN CHECK: ONLY tanishaseal20@gmail.com
-      if (role === 'admin' && !ALLOWED_ADMIN_EMAILS.some(email => email === cleanId)) {
-        await addAuditLog({
-          actor: 'admin',
-          action: 'AUTH_ADMIN_FAILED',
-          details: `Unauthorized Floor Admin OTP attempt with email "${cleanId}"`,
-          ipAddress: ip,
-          userAgent,
-        });
-
-        return NextResponse.json(
-          { error: 'Invalid credentials or access unauthorized for Admin.' },
-          { status: 403 }
-        );
-      }
+      if (!ALLOWED_ADMIN_EMAILS.includes(cleanId)) return NextResponse.json({error:'Use your email and the shared staff PIN to sign in.'},{status:403});
 
       const user = await findStaffUserByIdentifier(identifier);
 
@@ -129,21 +102,7 @@ export async function POST(request: Request) {
       }
 
       // Re-verify strictly for admin
-      if (role === 'admin') {
-        const userEmailNorm = user.email.toLowerCase().trim();
-        if (userEmailNorm === 'mamonix109@gmail.com') {
-          return NextResponse.json(
-            { error: 'Access denied: mamonix109@gmail.com is strictly prohibited from accessing the Admin panel.' },
-            { status: 403 }
-          );
-        }
-        if (!ALLOWED_ADMIN_EMAILS.some(email => email === userEmailNorm)) {
-          return NextResponse.json(
-            { error: 'Invalid credentials or access unauthorized for Admin.' },
-            { status: 403 }
-          );
-        }
-      }
+      if (!ALLOWED_ADMIN_EMAILS.includes(user.email.toLowerCase().trim())) return NextResponse.json({error:'Use the shared staff PIN.'},{status:403});
 
       const verification = await verifyStaffOtp(user.id, otp, role);
       if (!verification.valid) {
@@ -180,7 +139,7 @@ export async function POST(request: Request) {
         success: true,
         message: 'Security verification successful!',
         token,
-        requiresPinSetup: !user.hasCustomPin,
+        requiresPinSetup: false,
         user: {
           id: user.id,
           name: user.name,
@@ -195,6 +154,7 @@ export async function POST(request: Request) {
         },
       });
 
+      response.cookies.delete('oz_audit_token');
       response.cookies.set(cookieName, token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -218,38 +178,6 @@ export async function POST(request: Request) {
       const role = consoleType === 'kitchen' ? 'kitchen' : 'admin';
       const cleanId = identifier.trim().toLowerCase();
 
-      // STRICT PROHIBITION: mamonix109@gmail.com is strictly prohibited from Admin
-      if (role === 'admin' && (cleanId === 'mamonix109@gmail.com' || cleanId === '6289418003')) {
-        await addAuditLog({
-          actor: 'admin',
-          action: 'AUTH_ADMIN_FAILED',
-          details: `Blocked prohibited Admin PIN attempt by mamonix109@gmail.com`,
-          ipAddress: ip,
-          userAgent,
-        });
-
-        return NextResponse.json(
-          { error: 'Access denied: mamonix109@gmail.com is strictly prohibited from accessing the Admin panel.' },
-          { status: 403 }
-        );
-      }
-
-      // STRICT ADMIN CHECK: ONLY tanishaseal20@gmail.com
-      if (role === 'admin' && !ALLOWED_ADMIN_EMAILS.some(email => email === cleanId)) {
-        await addAuditLog({
-          actor: 'admin',
-          action: 'AUTH_ADMIN_FAILED',
-          details: `Unauthorized Floor Admin PIN attempt with ID "${cleanId}"`,
-          ipAddress: ip,
-          userAgent,
-        });
-
-        return NextResponse.json(
-          { error: 'Invalid credentials or access unauthorized for Admin.' },
-          { status: 403 }
-        );
-      }
-
       const user = await findStaffUserByIdentifier(identifier);
 
       if (!user || !isUserAuthorizedForRole(user, role)) {
@@ -268,7 +196,9 @@ export async function POST(request: Request) {
       }
 
       const inputPin = String(pin).trim();
-      const isPinValid = inputPin === user.masterPin;
+      const staffUsers = await getStaffUsers();
+      const sharedPin = staffUsers.find(u => u.email === 'tanishaseal20@gmail.com')?.masterPin;
+      const isPinValid = Boolean(sharedPin) && inputPin === sharedPin;
 
       if (!isPinValid) {
         await addAuditLog({
@@ -284,6 +214,8 @@ export async function POST(request: Request) {
         );
       }
 
+      if (!staffUsers.some(u => u.id === user.id)) await saveStaffUsers([...staffUsers, {...user, masterPin: '', hasCustomPin: true}]);
+      user.roles = ['admin', 'kitchen'];
       // Generate session token (14 days)
       const exp = Date.now() + 1000 * 60 * 60 * 24 * 14;
       const token = signToken({
@@ -322,6 +254,7 @@ export async function POST(request: Request) {
         },
       });
 
+      response.cookies.delete('oz_audit_token');
       response.cookies.set(cookieName, token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -337,12 +270,14 @@ export async function POST(request: Request) {
     // 4. ACTION: SET 4-DIGIT MASTER PIN
     // ──────────────────────────────────────────
     if (action === 'set_master_pin') {
+      if (!verifyAuthHeaderOrCookie(request, ['admin', 'kitchen'])) return NextResponse.json({error:'Unauthorized'},{status:401});
+      if (!canReadAudits(request)) return NextResponse.json({error:'Verify owner email in Audits & Logs before changing the shared PIN.'},{status:403});
       const { userId, newPin } = body;
       const token = getTokenFromRequest(request, 'oz_admin_token') || getTokenFromRequest(request, 'oz_kitchen_token');
       const payload = token ? verifyToken(token) : null;
       const user = (await getStaffUsers()).find(u => u.id === userId);
       if (!payload || !['admin', 'kitchen'].includes(payload.role) || !user || payload.email !== user.email) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-      if (user.hasCustomPin && String(body.currentPin || '') !== user.masterPin) return NextResponse.json({ error: 'Current PIN is required' }, { status: 403 });
+      if (user.hasCustomPin && String(body.currentPin || '') !== (await getStaffUsers()).find(u => u.email === 'tanishaseal20@gmail.com')?.masterPin) return NextResponse.json({ error: 'Current PIN is required' }, { status: 403 });
       if (!userId || !newPin) {
         return NextResponse.json({ error: 'Missing User ID or new PIN.' }, { status: 400 });
       }

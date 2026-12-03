@@ -525,6 +525,9 @@ export async function PATCH(request: Request) {
           isPaid: true,
           paidAt: Date.now(),
           settledBy: adminName,
+          ...(!order.isPaid && !order.specialInstructions?.split('\n').includes('Payment method: Cash')
+            ? {specialInstructions: ['Payment method: Cash', order.specialInstructions].filter(Boolean).join('\n')}
+            : {}),
         },
         'admin',
         adminName

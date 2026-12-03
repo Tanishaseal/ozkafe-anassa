@@ -1,4 +1,5 @@
 'use client';
+import { paymentModeLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 import { iconSvg, legacyIconNames } from '@/lib/icons';
@@ -2268,6 +2269,7 @@ export default function CustomerMenu({
                       </div>
 
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)', borderTop: '1px dashed var(--border-strong)', paddingTop: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                        <div style={{ width: '100%' }}>Payment mode: {paymentModeLabel(ord)}</div>
                         <div><strong>Items:</strong> {ord.items.map((i) => `${i.name} (x${i.quantity})`).join(', ')}</div>
                         {!!ord.discountPercent && <div style={{ width: '100%' }}>
                           <div>Subtotal: ₹{ord.subtotal.toFixed(2)}</div>

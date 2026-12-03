@@ -6,6 +6,8 @@ import { fetchWithCache, invalidateCache } from './cache';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
 import path from 'path';
+import { headers } from 'next/headers';
+import { getTokenFromRequest, verifyToken } from './auth';
 
 // Local storage backup file path (persists in-memory state across restarts/workers)
 const STORE_BACKUP_FILE = process.env.ANASSA_STORE_FILE || path.join(process.cwd(), '.anassa_store.json');
@@ -588,7 +590,7 @@ export async function updateMenuItem(id: string, updates: Partial<MenuItem>): Pr
     addAuditLog({
       actor: 'admin',
       action: 'MENU_ITEM_UPDATED',
-      details: `Updated dish "${item.name}" (Price: ₹${item.price}, Stock: ${item.stock ?? 10}, ${item.isAvailable ? 'In Stock' : 'Out of Stock'})`,
+      details: `Updated dish "${item.name}": ` + Object.keys(updates).filter(key => key !== 'id').map(key => `${key}: ${JSON.stringify(currentItem[key as keyof MenuItem]) ?? 'not set'} → ${JSON.stringify(item[key as keyof MenuItem]) ?? 'not set'}`).join('; '),
     });
   }
 
@@ -1043,7 +1045,7 @@ export async function updateOrderDetails(orderId: string, updates: Partial<Order
   saveStoreToDisk();
   invalidateCache('orders');
   broadcastOrder(updated);
-  await addAuditLog({ actor, action: updates.isDeleted ? 'ORDER_DELETED' : updates.isPaid ? 'BILL_SETTLED' : updates.status ? 'ORDER_STATUS_CHANGED' : 'RECEIPT_EDITED', details: 'Order #' + updated.orderNumber + ' updated by ' + (staffName || actor) });
+  await addAuditLog({ actor, action: updates.isDeleted ? 'ORDER_DELETED' : updates.isPaid ? 'BILL_SETTLED' : updates.status ? 'ORDER_STATUS_CHANGED' : 'RECEIPT_EDITED', details: 'Order #' + updated.orderNumber + ': ' + Object.keys(safeUpdates).map(key => `${key}: ${JSON.stringify(current[key as keyof Order]) ?? 'not set'} → ${JSON.stringify(updated[key as keyof Order]) ?? 'not set'}`).join('; ') });
   return updated;
 }
 
@@ -1266,13 +1268,26 @@ export async function addAuditLog(entry: {
   userAgent?: string;
 }): Promise<AuditLog> {
   assertStorageConfigured();
+  // Resolve identity from the signed request, never a client-supplied staff name.
+  let auditDetails = entry.details;
+  if ((entry.actor === 'admin' || entry.actor === 'kitchen') && (!entry.action.startsWith('AUTH_') || entry.action === 'AUTH_LOGOUT')) {
+    try {
+      const requestHeaders = await headers();
+      const request = new Request('http://localhost/audit-context', { headers: requestHeaders });
+      const token = getTokenFromRequest(request, entry.actor === 'admin' ? 'oz_admin_token' : 'oz_kitchen_token');
+      const identity = token ? verifyToken(token) : null;
+      if (identity && ['admin', 'kitchen'].includes(identity.role) && identity.email) {
+        auditDetails = `${identity.name || identity.email} (${identity.email}) — ${entry.details}`;
+      }
+    } catch { /* Background maintenance has no request/session identity. */ }
+  }
   const now = Date.now();
   const log: AuditLog = {
     id: `log-${now}-${Math.random().toString(36).substring(2, 7)}`,
     timestamp: now,
     actor: entry.actor,
     action: entry.action,
-    details: entry.details,
+    details: auditDetails,
     ipAddress: entry.ipAddress || '127.0.0.1',
     userAgent: entry.userAgent || 'Server Process',
   };

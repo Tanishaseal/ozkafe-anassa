@@ -14,6 +14,7 @@ export interface TokenPayload {
   name?: string;
   phone?: string;
   email?: string;
+  auditVerified?: boolean;
   exp: number; // Unix timestamp ms
 }
 
@@ -121,11 +122,6 @@ export function verifyAuthHeaderOrCookie(request: Request, allowedRoles: ('admin
     const token = authHeader.substring(7);
     const payload = verifyToken(token);
     if (payload) {
-      const email = payload.email?.toLowerCase().trim();
-      // STRICT CHECK: mamonix109@gmail.com is strictly prohibited from admin console / admin-only endpoints
-      if (email === 'mamonix109@gmail.com' && !allowedRoles.includes('kitchen')) {
-        return false;
-      }
       if (payload.role === 'admin' || allowedRoles.includes(payload.role as 'admin' | 'kitchen')) {
         return true;
       }
@@ -140,8 +136,6 @@ export function verifyAuthHeaderOrCookie(request: Request, allowedRoles: ('admin
   if (cookies.oz_admin_token) {
     const payload = verifyToken(cookies.oz_admin_token);
     if (payload && payload.role === 'admin') {
-      const email = payload.email?.toLowerCase().trim();
-      if (email === 'mamonix109@gmail.com') return false;
       return true;
     }
   }
@@ -159,10 +153,6 @@ export function verifyAuthHeaderOrCookie(request: Request, allowedRoles: ('admin
     if (queryToken) {
       const payload = verifyToken(queryToken);
       if (payload) {
-        const email = payload.email?.toLowerCase().trim();
-        if (email === 'mamonix109@gmail.com' && !allowedRoles.includes('kitchen')) {
-          return false;
-        }
         if (payload.role === 'admin' || allowedRoles.includes(payload.role as 'admin' | 'kitchen')) {
           return true;
         }
