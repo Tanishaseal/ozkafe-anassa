@@ -2280,3 +2280,10 @@ input:checked + .admin-slider:before {
     box-shadow: none !important;
   }
 }
+
+.admin-live-feed .admin-order-cards-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  align-content: start;
+  align-items: start;
+}

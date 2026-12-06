@@ -13,6 +13,10 @@ async function start() {
   await db.exec('CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;');
   const schema = fs.readFileSync('supabase/schema.sql','utf8').replace(/CREATE EXTENSION[^;]+;/g,'').replace(/DO \$\$[\s\S]*?END \$\$;/g,'').replace(/ALTER PUBLICATION[^;]+;/g,'');
   await db.exec(schema);
+  const { randomBytes, scryptSync } = require('node:crypto');
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync('fixture-staff-password', salt, 64).toString('hex');
+  await db.query('INSERT INTO cafe_settings(key,value) VALUES($1,$2)', ['staff_password_scrypt', JSON.stringify({salt,hash})]);
   await db.exec(fs.readFileSync('supabase/migrations/20261113_workflow.sql','utf8'));
     await db.exec(fs.readFileSync('supabase/migrations/20261115_order_discounts.sql','utf8'));
   await db.exec(fs.readFileSync('supabase/migrations/20261202_payments.sql','utf8'));
@@ -73,7 +77,13 @@ async function start() {
         if (['GET','HEAD'].includes(req.method)) {
           const select=url.searchParams.get('select')||'*';
           let sql='SELECT '+(select==='*'?'*':select.split(',').map(ident).join(','))+' FROM '+ident(path)+suffix;
-          if(url.searchParams.has('order')) { const [col,dir]=url.searchParams.get('order').split('.'); sql+=' ORDER BY '+ident(col)+(dir==='desc'?' DESC':' ASC'); }
+          if(url.searchParams.has('order')) {
+            const columns = url.searchParams.get('order').split(',').map(part => {
+              const [col,dir] = part.split('.');
+              return ident(col) + (dir === 'desc' ? ' DESC' : ' ASC');
+            });
+            sql += ' ORDER BY ' + columns.join(', ');
+          }
           if(url.searchParams.has('limit')) sql+=' LIMIT '+Number(url.searchParams.get('limit'));
           if(url.searchParams.has('offset')) sql+=' OFFSET '+Number(url.searchParams.get('offset'));
           rows=(await db.query(sql,values)).rows;

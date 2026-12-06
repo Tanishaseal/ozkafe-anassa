@@ -9,11 +9,18 @@ import { billTotals } from '@/lib/pricing';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { MenuItem, Category, Order, CafeSettings, AuditLog, StaffShift, OrderStatus, StaffUser } from '@/lib/types';
+import { MenuItem, Category, Order, CafeSettings, AuditLog, StaffShift, StaffUser } from '@/lib/types';
 import StaffAuthModal from '@/components/StaffAuthModal';
+import { useStaffActivity } from '@/lib/useStaffActivity';
 import AccountPanel from '@/components/AccountPanel';
 import SearchableDishPicker from '@/components/SearchableDishPicker';
 import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/clientLog';
+
+function billStage(order: Order) {
+  if (order.isDeleted || order.status === 'cancelled') return 'Cancelled';
+  if (order.printedAt) return 'Bill printed';
+  return order.status === 'served' ? 'Past order' : 'Awaiting bill';
+}
 
 // ── CURRENCY FORMATTER ──
 const formatCurrency = (val: number): string => {
@@ -36,6 +43,7 @@ const getAdminAuthHeaders = (): Record<string, string> => {
 export default function AdminPage() {
   // ── AUTHENTICATION & THEME STATES ──
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  useStaffActivity('admin', isAuthenticated, setIsAuthenticated);
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
   const [isAccountPanelOpen, setIsAccountPanelOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -88,10 +96,6 @@ export default function AdminPage() {
   const [deleteError, setDeleteError] = useState('');
   const [staff, setStaff] = useState<StaffShift[]>([]);
   const [tablesList, setTablesList] = useState<{ tableNumber: number; label: string; secretKey: string; isActive: boolean }[]>([]);
-  const [auditLocked, setAuditLocked] = useState(true);
-  const [auditCode, setAuditCode] = useState('');
-  const [auditMessage, setAuditMessage] = useState('');
-  const [auditBusy, setAuditBusy] = useState(false);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [dbStatus, setDbStatus] = useState<{ isConfigured: boolean; provider: string } | null>(null);
 
@@ -297,25 +301,13 @@ export default function AdminPage() {
     }
   }, []);
 
-  const verifyAuditAccess = async (action: 'send_code' | 'verify_code') => {
-    setAuditBusy(true); setAuditMessage('');
-    try {
-      const res = await fetch('/api/audit-logs', {method:'POST',headers:{'Content-Type':'application/json',...getAdminAuthHeaders()},body:JSON.stringify({action,code:auditCode})});
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Verification failed');
-      setAuditMessage(data.message || 'Email verified.');
-      if(action === 'verify_code') {setAuditCode(''); await fetchAuditLogs();}
-    } catch(error){setAuditMessage(error instanceof Error ? error.message : 'Verification failed');}
-    finally{setAuditBusy(false);}
-  };
 
   const fetchAuditLogs = async () => {
     if (isFetchingLogsRef.current) return;
     isFetchingLogsRef.current = true;
     try {
       const res = await fetch('/api/audit-logs', { headers: getAdminAuthHeaders() });
-      if (!res.ok) { setAuditLocked(true); setAuditLogs([]); return; }
-      setAuditLocked(false);
+      if (!res.ok) { setAuditLogs([]); return; }
       if (res.ok) {
         const data = await res.json();
         if (data.logs) setAuditLogs(data.logs);
@@ -415,8 +407,6 @@ export default function AdminPage() {
       setIsAuthenticated(false);
       setCurrentUser(null);
       setAuditLogs([]);
-      setAuditLocked(true);
-      setAuditCode('');
       setActiveTab('dashboard');
       setIsAccountPanelOpen(false);
     }
@@ -684,48 +674,6 @@ export default function AdminPage() {
         status: res?.status,
         error: err,
         rollbackState: { restoredItem: previousItem },
-      });
-    }
-  };
-
-  // ── ORDER STATUS TRANSITIONS (KITCHEN & FLOOR) ──
-  const handleUpdateOrderStatus = async (orderId: string, nextStatus: OrderStatus) => {
-    const previousOrders = [...orders];
-
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus, updatedAt: Date.now() } : o))
-    );
-    logOptimisticSuccess(`Admin Order Status Updated -> ${nextStatus}`, { orderId });
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
-    let res: Response | null = null;
-    try {
-      res = await fetch('/api/orders', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAdminAuthHeaders(),
-        },
-        body: JSON.stringify({ id: orderId, status: nextStatus }),
-      });
-      if (!res.ok) {
-        let errData: unknown = null;
-        try { errData = await res.json(); } catch {}
-        throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
-      }
-      logActionSuccess(`Admin Order Status Persisted to Database -> ${nextStatus}`, { orderId });
-    } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setOrders(previousOrders);
-      logActionError({
-        action: `Admin Order Status Update -> ${nextStatus}`,
-        endpoint: '/api/orders',
-        method: 'PATCH',
-        payload: { id: orderId, status: nextStatus },
-        status: res?.status,
-        error: err,
-        rollbackState: { restoredOrdersCount: previousOrders.length },
       });
     }
   };
@@ -1387,7 +1335,7 @@ export default function AdminPage() {
     });
 
     // Kitchen delayed orders alert (>15 mins)
-    const delayed = orders.filter((o) => ['received', 'preparing'].includes(o.status) && getElapsedMinutes(o.createdAt) > 15);
+    const delayed = orders.filter((o) => billStage(o) === 'Awaiting bill' && getElapsedMinutes(o.createdAt) > 15);
     if (delayed.length > 0) {
       list.push({
         id: 'delayed-orders',
@@ -1452,7 +1400,7 @@ export default function AdminPage() {
       const d = new Date(order.createdAt);
       const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
       const matchMonth = orderMonthFilter === 'all' || monthKey === orderMonthFilter;
-      const matchStatus = orderStatusFilter === 'all' || order.status === orderStatusFilter;
+      const matchStatus = orderStatusFilter === 'all' || billStage(order) === orderStatusFilter;
       const matchSearch =
         !orderSearch ||
         order.orderNumber.toLowerCase().includes(orderSearch.toLowerCase()) ||
@@ -1509,11 +1457,7 @@ export default function AdminPage() {
     });
   }, [staff, globalSearch]);
 
-  // Kanban buckets
-  const receivedOrders = useMemo(() => orders.filter((o) => o.status === 'received' && !o.isDeleted), [orders]);
-  const preparingOrders = useMemo(() => orders.filter((o) => o.status === 'preparing' && !o.isDeleted), [orders]);
-  const readyOrders = useMemo(() => orders.filter((o) => o.status === 'ready' && !o.isDeleted), [orders]);
-
+  const liveOrders = useMemo(() => orders.filter(o => billStage(o) === 'Awaiting bill'), [orders]);
 
   // ── PIN AUTHENTICATION GATE ──
   if (!isAuthenticated) {
@@ -1600,8 +1544,8 @@ export default function AdminPage() {
               </svg>
             </div>
             <span className="admin-nav-label">Live Orders</span>
-            {(receivedOrders.length + preparingOrders.length) > 0 && (
-              <span className="admin-nav-badge">{receivedOrders.length + preparingOrders.length}</span>
+            {(liveOrders.length) > 0 && (
+              <span className="admin-nav-badge">{liveOrders.length}</span>
             )}
           </button>
 
@@ -2033,12 +1977,12 @@ export default function AdminPage() {
                     </div>
                   </div>
                   <div className="admin-metric-value" style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-                    <span>{receivedOrders.length + preparingOrders.length + readyOrders.length}</span>
+                    <span>{liveOrders.length}</span>
 
                   </div>
                   <div className="admin-metric-bottom">
                     <span className="admin-metric-subtext">
-                      {preparingOrders.length} preparing · {readyOrders.length} ready
+                      Awaiting bill confirmation
                     </span>
                   </div>
                 </div>
@@ -2129,24 +2073,24 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              <div className="admin-kanban-grid">
+              <div className="admin-live-feed">
                 {/* Column 1: Incoming / Received */}
                 <div className="admin-kanban-column">
                   <div className="admin-column-header">
                     <span className="admin-column-title">
                       <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--adm-amber)', display: 'inline-block' }} />
-                      Incoming
+                      Awaiting bill
                     </span>
-                    <span className="admin-column-pill">{receivedOrders.length}</span>
+                    <span className="admin-column-pill">{liveOrders.length}</span>
                   </div>
 
                   <div className="admin-order-cards-list">
-                    {receivedOrders.length === 0 ? (
+                    {liveOrders.length === 0 ? (
                       <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--adm-text-muted)', fontSize: 13 }}>
-                        No incoming orders
+                        No orders awaiting bill confirmation
                       </div>
                     ) : (
-                      receivedOrders.map((ord) => {
+                      liveOrders.map((ord) => {
                         const elapsed = getElapsedMinutes(ord.createdAt);
                         const isDelayed = elapsed >= (settings.dangerTimeMinutes || 15);
                         const isWarning = elapsed >= (settings.warningTimeMinutes || 10);
@@ -2182,13 +2126,6 @@ export default function AdminPage() {
 
                             <div className="admin-order-card-actions">
                               <button
-                                onClick={() => handleUpdateOrderStatus(ord.id, 'preparing')}
-                                className="admin-btn-action accept"
-                                title="Accept order into preparing"
-                              >
-                                Accept & Prepare
-                              </button>
-                              <button
                                 onClick={() => setSelectedReceiptOrder(ord)}
                                 className="admin-btn-action receipt"
                                 title="Print thermal receipt"
@@ -2202,147 +2139,6 @@ export default function AdminPage() {
                     )}
                   </div>
                 </div>
-
-                {/* Column 2: In Kitchen / Preparing */}
-                <div className="admin-kanban-column">
-                  <div className="admin-column-header">
-                    <span className="admin-column-title">
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--adm-terracotta)', display: 'inline-block' }} />
-                      Preparing
-                    </span>
-                    <span className="admin-column-pill">{preparingOrders.length}</span>
-                  </div>
-
-                  <div className="admin-order-cards-list">
-                    {preparingOrders.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--adm-text-muted)', fontSize: 13 }}>
-                        No orders currently preparing
-                      </div>
-                    ) : (
-                      preparingOrders.map((ord) => {
-                        const elapsed = getElapsedMinutes(ord.createdAt);
-                        const isDelayed = elapsed >= (settings.dangerTimeMinutes || 15);
-                        const isWarning = elapsed >= (settings.warningTimeMinutes || 10);
-                        return (
-                          <div key={ord.id} className="admin-order-card">
-                            <div className="admin-order-top">
-                              <span className="admin-order-num">{ord.orderNumber}</span>
-                              <span className="admin-order-table-badge">Table {ord.tableNumber}</span>
-                              <span className={`admin-order-timer ${isDelayed ? 'danger' : isWarning ? 'warning' : ''}`}>
-                                <Icon name="clock" /> {elapsed}m
-                              </span>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--adm-text-muted)', margin: '4px 0 6px 0' }}>
-                              <span><Icon name="calendar" /> {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                              <span>•</span>
-                              <span><Icon name="clock" /> {new Date(ord.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                            </div>
-
-                            <div className="admin-order-customer">
-                              <strong>{ord.customerName}</strong> ({ord.customerPhone})
-                            </div>
-
-                            <div className="admin-order-items-preview">
-                              {ord.items.map((it, idx) => (
-                                <div key={idx} className="admin-order-item-row">
-                                  <span>{it.quantity}x {it.name}</span>
-                                  <strong>₹{it.price * it.quantity}</strong>
-                                </div>
-                              ))}
-                            </div>
-
-                            <div className="admin-order-card-actions">
-                              <button
-                                onClick={() => handleUpdateOrderStatus(ord.id, 'ready')}
-                                className="admin-btn-action ready"
-                                title="Mark ready for pickup / table service"
-                              >
-                                Mark Ready
-                              </button>
-                              <button
-                                onClick={() => setSelectedReceiptOrder(ord)}
-                                className="admin-btn-action receipt"
-                                title="Print thermal receipt"
-                               aria-label="Print">
-                                <Icon name="printer" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* Column 3: Ready for Floor Pickup / Dine-In */}
-                <div className="admin-kanban-column">
-                  <div className="admin-column-header">
-                    <span className="admin-column-title">
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--adm-matcha)', display: 'inline-block' }} />
-                      Ready to Serve
-                    </span>
-                    <span className="admin-column-pill">{readyOrders.length}</span>
-                  </div>
-
-                  <div className="admin-order-cards-list">
-                    {readyOrders.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '30px 10px', color: 'var(--adm-text-muted)', fontSize: 13 }}>
-                        No orders waiting for pickup
-                      </div>
-                    ) : (
-                      readyOrders.map((ord) => {
-                        return (
-                          <div key={ord.id} className="admin-order-card">
-                            <div className="admin-order-top">
-                              <span className="admin-order-num">{ord.orderNumber}</span>
-                              <span className="admin-order-table-badge">Table {ord.tableNumber}</span>
-                              <span className="admin-status-badge green">Ready</span>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--adm-text-muted)', margin: '4px 0 6px 0' }}>
-                              <span><Icon name="calendar" /> {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-                              <span>•</span>
-                              <span><Icon name="clock" /> {new Date(ord.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</span>
-                            </div>
-
-                            <div className="admin-order-customer">
-                              <strong>{ord.customerName}</strong> ({ord.customerPhone})
-                              {ord.customerFlat && ` · Flat ${ord.customerFlat}`}
-                            </div>
-
-                            <div className="admin-order-items-preview">
-                              {ord.items.map((it, idx) => (
-                                <div key={idx} className="admin-order-item-row">
-                                  <span>{it.quantity}x {it.name}</span>
-                                  <strong>₹{it.price * it.quantity}</strong>
-                                </div>
-                              ))}
-                            </div>
-
-                            <div className="admin-order-card-actions">
-                              <button
-                                onClick={() => handleUpdateOrderStatus(ord.id, 'served')}
-                                className="admin-btn-action complete"
-                                title="Mark order served"
-                              >
-                                Complete / Served
-                              </button>
-                              <button
-                                onClick={() => setSelectedReceiptOrder(ord)}
-                                className="admin-btn-action receipt"
-                                title="Print thermal receipt"
-                               aria-label="Print">
-                                <Icon name="printer" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
 
               </div>
             </div>
@@ -2392,11 +2188,9 @@ export default function AdminPage() {
                       className="admin-form-select"
                     >
                       <option value="all">All Statuses</option>
-                      <option value="received">Received</option>
-                      <option value="preparing">Preparing</option>
-                      <option value="ready">Ready</option>
-                      <option value="served">Served</option>
-                      <option value="cancelled">Cancelled</option>
+                      {['Awaiting bill', 'Bill printed', 'Past order', 'Cancelled'].map(stage => (
+                        <option key={stage} value={stage}>{stage}</option>
+                      ))}
                     </select>
                   </div>
 
@@ -2558,14 +2352,9 @@ export default function AdminPage() {
                                 <td><strong>₹{ord.total.toFixed(2)}</strong><DiscountSummary order={ord} /></td>
                                 <td>
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                                      <span className={`admin-status-badge ${
-                                        ord.status === 'served' ? 'green' :
-                                        ord.status === 'preparing' ? 'amber' :
-                                        ord.status === 'ready' ? 'green' :
-                                        ord.status === 'cancelled' ? 'red' : 'amber'
-                                      }`}>
-                                        {ord.status.toUpperCase()}
-                                      </span>
+                                    <span className={`admin-status-badge ${billStage(ord) === 'Awaiting bill' ? 'amber' : billStage(ord) === 'Cancelled' ? 'red' : 'green'}`}>
+                                      {billStage(ord)}
+                                    </span>
                                     {ord.isPaid ? (
                                       <span style={{ fontSize: 10, fontWeight: 800, color: '#15803D', background: '#DCFCE7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
                                         <Icon name="check" /> PAID
@@ -2579,33 +2368,6 @@ export default function AdminPage() {
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
                                   <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', alignItems: 'center' }}>
-                                        {ord.status === 'received' && (
-                                          <button
-                                            onClick={() => handleUpdateOrderStatus(ord.id, 'preparing')}
-                                            className="admin-btn-action accept"
-                                            style={{ height: 30, padding: '0 8px', fontSize: 11 }}
-                                          >
-                                            Accept
-                                          </button>
-                                        )}
-                                        {ord.status === 'preparing' && (
-                                          <button
-                                            onClick={() => handleUpdateOrderStatus(ord.id, 'ready')}
-                                            className="admin-btn-action ready"
-                                            style={{ height: 30, padding: '0 8px', fontSize: 11 }}
-                                          >
-                                            Ready
-                                          </button>
-                                        )}
-                                        {ord.status === 'ready' && (
-                                          <button
-                                            onClick={() => handleUpdateOrderStatus(ord.id, 'served')}
-                                            className="admin-btn-action complete"
-                                            style={{ height: 30, padding: '0 8px', fontSize: 11 }}
-                                          >
-                                            Served
-                                          </button>
-                                        )}
                                         <button
                                           onClick={() => setSelectedReceiptOrder(ord)}
                                           className="admin-alert-action-btn"
@@ -3282,16 +3044,6 @@ export default function AdminPage() {
               ══════════════════════════════════════════ */}
           {activeTab === 'logs' && isAuditOwner(currentUser?.email) && (
             <div>
-              {auditLocked && <div className="admin-card" style={{marginBottom:16}}>
-                <h3>Verify your email to view Audits &amp; Logs</h3>
-                <p>A code will be sent to {currentUser?.email}. Access lasts 30 minutes.</p>
-                <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
-                  <button className="admin-btn-primary" disabled={auditBusy} onClick={() => verifyAuditAccess('send_code')}>Send email code</button>
-                  <input aria-label="Audit verification code" className="admin-form-input" style={{maxWidth:220}} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={auditCode} onChange={e=>setAuditCode(e.target.value.replace(/\D/g,''))} placeholder="6-digit email code" />
-                  <button className="admin-btn-primary" disabled={auditBusy || auditCode.length!==6} onClick={() => verifyAuditAccess('verify_code')}>Verify code</button>
-                </div>
-                <p role="status">{auditMessage}</p>
-              </div>}
               <div className="admin-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
                   <div style={{ display: 'flex', gap: 10 }}>

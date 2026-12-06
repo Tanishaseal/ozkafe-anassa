@@ -6,7 +6,7 @@ test('Two production Next processes share orders, stock, sessions and settlement
   const two = await request.newContext({ baseURL: 'http://localhost:3102' });
   const ok = async r => { assert.ok(r.ok(), await r.text()); return r.json(); };
   try {
-    const auth = await ok(await one.post('/api/auth/otp', { data: { action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin' } }));
+    const auth = await ok(await one.post('/api/admin/auth', { data: { email:'tanishaseal20@gmail.com',password:'fixture-staff-password' } }));
     const headers = { Authorization: 'Bearer ' + auth.token };
     await ok(await two.patch('/api/settings',{ headers, data:{geofencingEnabled:false,orderCooldownSeconds:0,isOpen:true} }));
     await ok(await one.patch('/api/menu',{headers,data:{id:'hc-1',stock:2}}));

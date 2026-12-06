@@ -70,6 +70,8 @@
 }
 
 .qr-canvas-box {
+  width: 290px;
+  max-width: 100%;
   background: #FFFFFF;
   padding: 10px;
   border-radius: 12px;
@@ -78,6 +80,23 @@
   align-items: center;
   justify-content: center;
   margin-bottom: 14px;
+}
+
+.qr-canvas-box img,
+.qr-placeholder {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.qr-placeholder {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+}
+
+.qr-card-single {
+  overflow-wrap: anywhere;
 }
 
 .qr-scan-instruction {

@@ -1,4 +1,4 @@
-import { POST as staffLogin } from '@/app/api/auth/otp/route';
+import { staffLogin } from '@/lib/staffLogin';
 import { NextResponse } from 'next/server';
 import { addAuditLog } from '@/lib/store';
 import { verifyToken, getTokenFromRequest } from '@/lib/auth';
@@ -33,10 +33,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const body = await request.json().catch(() => ({}));
-  const response = await staffLogin(new Request(request.url, {method:'POST',headers:request.headers,body:JSON.stringify({action:'login_with_pin',identifier:body.email || body.phone || '',pin:body.pin,consoleType:'kitchen'})}));
-  const data = await response.json();
-  return NextResponse.json({...data,staff:data.user}, {status:response.status,headers:response.headers});
+  return staffLogin(request, 'kitchen');
 }
 
 export async function DELETE(request: Request) {

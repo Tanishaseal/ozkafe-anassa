@@ -8,7 +8,7 @@ test('Admin image editor persists, customer refreshes, landscape frame stays sta
   const browser=await chromium.launch({headless:true,executablePath:process.env.TEST_CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {
     const adminContext=await browser.newContext({baseURL});
-    const login=await adminContext.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}});
+    const login=await adminContext.request.post('/api/admin/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
     assert(login.ok());
     const guest=await browser.newPage({baseURL,viewport:{width:390,height:844}});
     await guest.goto('/');

@@ -41,6 +41,7 @@ async function main(){
   await run(['--test','tests/staff-access.test.cjs']);
   await run(['--test','tests/kitchen-sound.test.cjs']);
   await run(['--test','tests/pdf-menu.test.cjs']);
+  await run(['--test','tests/qr-layout.test.cjs']);
   await run(['--test','tests/payments.test.cjs']);
   await run(['--test','tests/menu-discovery.test.cjs']);
   await run(['--test','tests/workflow.test.cjs']);

@@ -23,7 +23,7 @@ For a single-process local demonstration only, leaving Supabase unconfigured use
 
 For a new empty database only, run `supabase/schema.sql`, then `supabase/seed_76_menu_items.sql`, then the migration. Do not reseed or run the wipe script against an existing live database as part of this repair.
 
-Never commit environment files or expose service-role/secret keys with a `NEXT_PUBLIC_` prefix. The database key types supplied in the local import file are included for convenience; the application uses the service-role key server-side. SMTP settings are required for real email OTP delivery. No SMS service is implemented.
+Never commit environment files or expose service-role/secret keys with a `NEXT_PUBLIC_` prefix. The database key types supplied in the local import file are included for convenience; the application uses the service-role key server-side. Staff sign in with the configured password and an approved email address. See [staff access and bills](docs/staff-and-audits.md).
 
 ## Verification
 

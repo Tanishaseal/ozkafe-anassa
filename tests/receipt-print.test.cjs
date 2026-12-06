@@ -9,7 +9,7 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
   const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {
     const ctx=await browser.newContext({baseURL});
-    assert((await ctx.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}})).ok());
+    assert((await ctx.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
     const page=await ctx.newPage();
     for(const count of [2,35]){
       const response=await ctx.request.post('/api/orders',{data:{action:'kitchen_custom_order',customerName:'Print Test',items:Array.from({length:count},(_,i)=>({id:'print-'+i,name:'Receipt dish '+(i+1),price:100,quantity:1})),subtotal:count*100,taxAmount:count*5,total:count*105,isPaid:true}});

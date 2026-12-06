@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { staffRoles } from './auditAccess';
 
 // Secret key for HMAC token signing (falls back to persistent stable default if not in env)
 function sessionSecret(): string {
@@ -15,6 +16,7 @@ export interface TokenPayload {
   phone?: string;
   email?: string;
   auditVerified?: boolean;
+  staffSession?: number;
   exp: number; // Unix timestamp ms
 }
 
@@ -61,6 +63,7 @@ export function verifyToken(token: string): TokenPayload | null {
       return null;
     }
 
+    if (payload.role !== 'table' && (payload.staffSession !== 2 || !staffRoles(payload.email).includes(payload.role))) return null;
     return payload;
   } catch {
     return null;

@@ -22,8 +22,8 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Unsettled' : 'Paid');
     await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
     const staff=await browser.newContext({baseURL});
-    assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'admin'}})).ok());
-    assert((await staff.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}})).ok());
+    assert((await staff.request.post('/api/admin/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
+    assert((await staff.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
     await staff.addInitScript(()=>{window.__printCalls=0;window.print=()=>{window.__printCalls++;};});
     const kitchen=await staff.newPage();await kitchen.goto('/kitchen');
     const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
@@ -53,7 +53,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(customer.locator('.timeline-step.completed').filter({hasText:'Bill Given'})).toBeVisible({timeout:15000});
     if(cash){
       const kitchenOnly=await browser.newContext({baseURL});
-      await kitchenOnly.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}});
+      await kitchenOnly.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
       assert.equal((await kitchenOnly.request.patch('/api/orders',{data:{id:order.id,action:'settle_bill'}})).status(),403);
       await kitchenOnly.close();
     }
@@ -61,9 +61,13 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber})).toHaveCount(0);
     await kitchen.getByRole('button',{name:/Order History/}).click();
+    await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText('Bill printed');
     await expect(kitchen.getByRole('button',{name:/Add Custom Bill/}).first()).toBeVisible();
     const admin=await staff.newPage();await admin.goto('/admin');
     await expect(admin.locator('.admin-layout')).toBeVisible();
+    await expect(admin.locator('.admin-live-feed')).toBeVisible();
+    await expect(admin.locator('.admin-live-feed')).not.toContainText(order.orderNumber);
+    await expect(admin.getByRole('button',{name:/Accept & Prepare|Mark Ready|Complete \/ Served/})).toHaveCount(0);
     const ledger=await(await staff.request.get('/api/orders?all=true')).json();
     assert.deepEqual(ledger.find(o=>o.id===order.id).items,order.items);
     assert.equal(ledger.find(o=>o.id===order.id).isPaid,!cash);

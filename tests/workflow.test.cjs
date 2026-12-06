@@ -11,10 +11,10 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
   const other = await request.newContext({ baseURL });
   try {
     assert.equal((await guest.get('/api/admin')).status(), 401);
-    assert.equal((await guest.post('/api/auth/otp', { data: { action: 'clear_all_users' } })).status(), 401);
-    assert.equal((await guest.post('/api/auth/otp', { data: { action: 'set_master_pin', userId: 'user_tanisha', newPin: '6789' } })).status(), 401);
+    assert.equal((await guest.post('/api/auth/otp', { data: { action: 'clear_all_users' } })).status(), 410);
+    assert.equal((await guest.post('/api/auth/otp', { data: { action: 'set_master_pin', userId: 'user_tanisha', newPin: '6789' } })).status(), 410);
     assert.equal((await guest.get('/api/supabase-proxy/rest/v1/orders')).status(), 401);
-    await json(await admin.post('/api/auth/otp', { data: { action: 'login_with_pin', identifier: 'tanishaseal20@gmail.com', pin: '1234', consoleType: 'admin' } }));
+    await json(await admin.post('/api/admin/auth', { data: { email: 'tanishaseal20@gmail.com', password:'fixture-staff-password' } }));
     await json(await admin.patch('/api/settings', { data: { geofencingEnabled: false, orderCooldownSeconds: 0, isOpen: true } }));
     const menu = await json(await guest.get('/api/menu')); assert.equal(menu.items.length, 82);
     for (const endpoint of ['/api/admin?action=manual_order', '/api/orders']) {
@@ -94,11 +94,7 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     await json(await admin.post('/api/admin?action=update_staff', { data: { id: stats.staff[0].id, status: 'break' } }));
     assert.equal((await json(await admin.get('/api/admin'))).staff[0].status, 'break');
     const profile = await json(await admin.patch('/api/auth/profile', { data: { name: 'Tanisha Seal' } })); assert.equal(profile.user.masterPin, undefined);
-    assert.equal((await admin.patch('/api/auth/profile', { data: { currentPin: '1234', newPin: '6789' } })).status(),403);
-    const challenge=await json(await admin.post('/api/audit-logs',{data:{action:'send_code'}}));
-    await json(await admin.post('/api/audit-logs',{data:{action:'verify_code',code:challenge.previewOtp}}));
-    await json(await admin.patch('/api/auth/profile', { data: { currentPin: '1234', newPin: '6789' } }));
-    assert.equal((await guest.post('/api/auth/otp', { data: { action: 'login_with_pin', identifier: 'tanishaseal20@gmail.com', pin: '1234', consoleType: 'admin' } })).status(), 401);
-    await json(await admin.patch('/api/auth/profile', { data: { currentPin: '6789', newPin: '1234' } }));
+    assert.equal((await admin.patch('/api/auth/profile', { data: { currentPin: '1234', newPin: '6789' } })).status(),400);
+    assert.equal((await guest.post('/api/admin/auth', { data: { email: 'tanishaseal20@gmail.com', password:'incorrect' } })).status(), 401);
   } finally { await admin.dispose(); await guest.dispose(); await other.dispose(); }
 });

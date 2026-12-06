@@ -7,7 +7,7 @@ test('Unmigrated production schema: delete, payment and receipt edits persist ac
   const two = await request.newContext({ baseURL: 'http://localhost:3102' });
   const ok = async r => { assert.ok(r.ok(), await r.text()); return r.json(); };
   try {
-    const auth = await ok(await one.post('/api/auth/otp', { data: { action: 'login_with_pin', identifier: 'tanishaseal20@gmail.com', pin: '1234', consoleType: 'admin' } }));
+    const auth = await ok(await one.post('/api/admin/auth', { data: { email: 'tanishaseal20@gmail.com', password:'fixture-staff-password' } }));
     const headers = { Authorization: 'Bearer ' + auth.token };
     const session = await ok(await one.get('/api/tables?table=Takeaway'));
     const customerHeaders = { 'x-table-session': session.sessionToken };
@@ -28,7 +28,7 @@ test('Unmigrated production schema: delete, payment and receipt edits persist ac
     assert.equal(order.status, 'cancelled'); assert.equal(order.isDeleted, true);
     assert.equal(order.deletedBy, 'admin'); assert.ok(order.deletedAt);
     assert.equal(order.isPaid, true); assert.equal(order.paidAt, paidAt);
-    assert.equal(order.specialInstructions, 'Keep these notes');
+    assert.equal(order.specialInstructions, 'Payment method: Cash\nKeep these notes');
     assert.equal((await ok(await one.get('/api/orders?status=active', { headers }))).some(o => o.id === id), false);
     await ok(await one.post('/api/admin?action=edit_order', { headers, data: { orderId: id, updates: { specialInstructions: 'Edited notes' } } }));
     order = await ok(await two.get('/api/orders?id=' + id, { headers: customerHeaders }));

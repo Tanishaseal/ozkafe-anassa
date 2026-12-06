@@ -6,7 +6,7 @@ test('Kitchen chimes for first new order after an empty queue and reuses unlocke
  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  try{
   const context=await browser.newContext({baseURL});
-  assert((await context.request.post('/api/auth/otp',{data:{action:'login_with_pin',identifier:'tanishaseal20@gmail.com',pin:'1234',consoleType:'kitchen'}})).ok());
+  assert((await context.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
   await context.addInitScript(()=>{
    window.__audio={contexts:0,tones:0};
    class TestAudioContext {

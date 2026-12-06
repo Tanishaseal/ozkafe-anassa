@@ -8,10 +8,5 @@ export function auditSession(request: Request) {
 }
 
 export function canReadAudits(request: Request): boolean {
-  const identity = auditSession(request);
-  if (!identity) return false;
-  const cookieRequest = new Request(request.url, {headers: {cookie: request.headers.get('cookie') || ''}});
-  const token = getTokenFromRequest(cookieRequest, 'oz_audit_token');
-  const proof = token ? verifyToken(token) : null;
-  return Boolean(proof?.auditVerified && proof.role === 'admin' && proof.email === identity.email);
+  return Boolean(auditSession(request));
 }

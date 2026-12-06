@@ -42,7 +42,6 @@ export async function GET() {
   return NextResponse.json({
     status: isSupabaseConfigured ? (supabaseConnected && paymentsConfigured ? 'healthy' : 'unhealthy') : (process.env.VERCEL ? 'unhealthy' : 'development'),
     payments: { mode: 'test', configured: paymentsConfigured },
-    auditEmail: { configured: Boolean((process.env.SMTP_USER || process.env.GMAIL_USER) && (process.env.SMTP_PASS || process.env.GMAIL_APP_PASS)) },
     timestamp: new Date().toISOString(),
     database: {
       provider: isSupabaseConfigured ? 'supabase' : 'in-memory-fallback',

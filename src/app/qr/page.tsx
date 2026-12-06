@@ -6,9 +6,24 @@ import QRCode from 'qrcode';
 import Image from 'next/image';
 import Link from 'next/link';
 
+function orderingUrl(input: string) {
+  const value = input.trim();
+  if (!value || /\s/.test(value)) return '';
+  const hasScheme = /^[a-z][\w+.-]*:\/\//i.test(value);
+  if (hasScheme && !/^https?:\/\//i.test(value)) return '';
+  try {
+    const url = new URL(hasScheme ? value : `https://${value}`);
+    return url.username || url.password ? '' : url.href;
+  } catch {
+    return '';
+  }
+}
+
 export default function QRGeneratorPage() {
   const [baseUrl, setBaseUrl] = useState('');
-  const [qrDataUrl, setQrDataUrl] = useState('');
+  const directLink = orderingUrl(baseUrl);
+  const [result, setResult] = useState({ link: '', image: '' });
+  const qrDataUrl = result.link === directLink ? result.image : '';
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -17,17 +32,12 @@ export default function QRGeneratorPage() {
   }, []);
 
   useEffect(() => {
-    if (!baseUrl) return;
+    if (!directLink) return;
+    let active = true;
 
     const generateSingleQR = async () => {
-      let cleanUrl = baseUrl.trim();
-      if (!cleanUrl) return;
-      if (!/^https?:\/\//i.test(cleanUrl)) {
-        cleanUrl = 'https://' + cleanUrl;
-      }
-
       try {
-        const url = await QRCode.toDataURL(cleanUrl, {
+        const url = await QRCode.toDataURL(directLink, {
           width: 280,
           margin: 1,
           color: {
@@ -36,14 +46,15 @@ export default function QRGeneratorPage() {
           },
           errorCorrectionLevel: 'H',
         });
-        setQrDataUrl(url);
-      } catch (err) {
-        console.error('QR creation error:', err);
+        if (active) setResult({ link: directLink, image: url });
+      } catch {
+        if (active) setResult({ link: directLink, image: '' });
       }
     };
 
     generateSingleQR();
-  }, [baseUrl]);
+    return () => { active = false; };
+  }, [directLink]);
 
   const handleDownload = () => {
     if (!qrDataUrl) return;
@@ -53,8 +64,7 @@ export default function QRGeneratorPage() {
     link.click();
   };
 
-  const directLink = baseUrl ? (baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`) : '#';
-  const displayHost = baseUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const displayHost = directLink.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
   return (
     <div className="qr-page-container">
@@ -106,6 +116,7 @@ export default function QRGeneratorPage() {
             className="btn-outline"
             style={{ height: 38, padding: '0 16px', fontSize: 13, background: '#16A34A', color: '#FFF', borderColor: '#16A34A', fontWeight: 700 }}
             onClick={() => window.print()}
+            disabled={!qrDataUrl}
           >
             <Icon name="printer" /> Print Standee Card
           </button>
@@ -166,8 +177,8 @@ export default function QRGeneratorPage() {
                 priority
               />
             ) : (
-              <div style={{ width: 260, height: 260, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, color: '#888' }}>
-                Generating QR...
+              <div className="qr-placeholder" role="status">
+                {!directLink ? 'Enter a valid website address.' : result.link === directLink ? 'Unable to generate QR code for this address.' : 'Generating QR…'}
               </div>
             )}
           </div>
@@ -185,9 +196,9 @@ export default function QRGeneratorPage() {
           </div>
 
           <div style={{ marginTop: 4, fontSize: 12, color: '#8C7F73' }}>
-            <Link href={directLink} target="_blank" style={{ color: '#A66B33', textDecoration: 'none', fontWeight: 600 }}>
+            {directLink && <Link href={directLink} target="_blank" style={{ color: '#A66B33', textDecoration: 'none', fontWeight: 600 }}>
               <IconText>{displayHost ? `Visit: ${displayHost} ↗` : 'Open Direct Link ↗'}</IconText>
-            </Link>
+            </Link>}
           </div>
         </div>
       </div>

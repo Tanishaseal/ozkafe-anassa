@@ -24,7 +24,7 @@ test('All 76 PDF menu entries are editable and reach kitchen and admin with auth
   const admin = await request.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': '127.0.0.80' } });
   const guest = await request.newContext({ baseURL, extraHTTPHeaders: { 'x-forwarded-for': '127.0.0.81' } });
   try {
-    await json(await admin.post('/api/auth/otp', { data: { action: 'login_with_pin', identifier: 'tanishaseal20@gmail.com', pin: '1234', consoleType: 'admin' } }));
+    await json(await admin.post('/api/admin/auth', { data: { email: 'tanishaseal20@gmail.com', password:'fixture-staff-password' } }));
     await json(await admin.patch('/api/settings', { data: { orderCooldownSeconds: 0, geofencingEnabled: false, isOpen: true } }));
     const menu = await json(await guest.get('/api/menu'));
     assert.equal(expected.length, 76);

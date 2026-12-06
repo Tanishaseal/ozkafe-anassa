@@ -844,6 +844,7 @@ export async function getOrders(filter?: {
   knownIds?: string[];
   phone?: string;
   limit?: number;
+  offset?: number;
 }): Promise<Order[]> {
   assertStorageConfigured();
   const filterKey = filter ? JSON.stringify(filter) : 'all';
@@ -875,7 +876,8 @@ export async function getOrders(filter?: {
             query = query.eq('session_id', filter.sessionId);
           }
           if (filter?.limit) {
-            query = query.limit(filter.limit);
+            const offset = filter.offset ?? 0;
+            query = query.order('id').range(offset, offset + filter.limit - 1);
           }
           const { data, error } = await query.throwOnError();
           if (!error && data) {
@@ -942,7 +944,8 @@ export async function getOrders(filter?: {
         list = list.filter((o) => isSameTable(o.tableNumber, filter.tableNumber));
       }
       if (filter?.limit) {
-        list = list.slice(0, filter.limit);
+        const offset = filter.offset ?? 0;
+        list = list.slice(offset, offset + filter.limit);
       }
       return list.filter(o => filter?.status !== 'customer' || ['received', 'preparing', 'ready'].includes(o.status) || !o.isPaid && o.status === 'served' || Date.now() - o.updatedAt < 86400000);
     },

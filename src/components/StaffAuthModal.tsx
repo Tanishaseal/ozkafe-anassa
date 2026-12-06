@@ -22,7 +22,7 @@ export default function StaffAuthModal({
     : 'Floor Manager & Master Admin Console';
 
   const [identifier, setIdentifier] = useState('');
-  const [pinInput, setPinInput] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -38,47 +38,23 @@ export default function StaffAuthModal({
 
   if (!isOpen) return null;
 
-  // ──────────────────────────────────────────
-  // LOGIN WITH MASTER PIN (DEFAULT: 1234)
-  // ──────────────────────────────────────────
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    const cleanId = identifier.trim();
-    const cleanPin = pinInput.trim();
-
-    if (!cleanId) {
-      setError(isKitchen ? 'Please enter your registered Email or Mobile Number.' : 'Please enter your registered Email ID.');
-      return;
-    }
-
-    if (!cleanPin) {
-      setError('Please enter your 4-digit Master PIN.');
-      return;
-    }
-
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/otp', {
+      const email = identifier.trim();
+      const res = await fetch(`/api/${consoleType}/auth`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'login_with_pin',
-          identifier: cleanId,
-          pin: cleanPin,
-          consoleType,
-        }),
+        body: JSON.stringify({email, password}),
       });
-
       const data = await res.json();
-      if (res.ok && data.user) {
-        localStorage.setItem(`oz_last_id_${consoleType}`, cleanId);
-        if (data.token) {
-          localStorage.setItem(`oz_${consoleType}_token`, data.token);
-        }
-        // Immediately authenticate and unlock console!
-        onAuthenticated(data.user);
+      if (res.ok && data.staff) {
+        localStorage.setItem(`oz_last_id_${consoleType}`, email);
+        localStorage.removeItem('oz_admin_token');
+        localStorage.removeItem('oz_kitchen_token');
+        onAuthenticated(data.staff);
       } else {
         setError(data.error || 'Invalid credentials or access unauthorized.');
       }
@@ -112,7 +88,7 @@ export default function StaffAuthModal({
           borderRadius: 20,
           boxShadow: '0 20px 50px rgba(0, 0, 0, 0.28)',
           border: '1px solid var(--adm-border, #E5DFD7)',
-          overflow: 'hidden',
+          overflowY: 'auto', maxHeight: '100%',
           animation: 'fadeInScale 0.22s ease-out',
         }}
       >
@@ -180,12 +156,12 @@ export default function StaffAuthModal({
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 5 }}>
-                {isKitchen ? 'Email or Mobile Number' : 'Admin Email ID'}
+                Email address
               </label>
               <input
-                type={isKitchen ? 'text' : 'email'}
+                type="email" aria-label="Email address" autoComplete="username"
                 required
-                placeholder={isKitchen ? 'Enter registered Email or Mobile' : 'Enter registered Admin Email'}
+                placeholder="Enter your registered email"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 className="admin-form-input"
@@ -203,16 +179,16 @@ export default function StaffAuthModal({
 
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 5 }}>
-                4-Digit Master PIN
+                Password
               </label>
               <input
                 type="password"
-                inputMode="numeric"
-                maxLength={4}
+                autoComplete="current-password"
+                aria-label="Password"
                 required
                 placeholder="••••"
-                value={pinInput}
-                onChange={(e) => setPinInput(e.target.value.replace(/\D/g, ''))}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
                 className="admin-form-input"
                 style={{
                   width: '100%',
@@ -244,7 +220,7 @@ export default function StaffAuthModal({
                 transition: 'opacity 0.2s',
               }}
             >
-              {loading ? 'Verifying PIN...' : `Unlock ${isKitchen ? 'Kitchen Display' : 'Floor Admin'}`}
+              {loading ? 'Signing in…' : `Unlock ${isKitchen ? 'Kitchen Display' : 'Floor Admin'}`}
             </button>
           </form>
         </div>

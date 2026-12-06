@@ -41,7 +41,7 @@ export async function GET(request: Request) {
 
     const todayOrders = orders.filter((o) => o.createdAt >= startOfToday && o.status !== 'cancelled' && !o.isDeleted);
     const todayRevenue = todayOrders.reduce((acc, o) => acc + (Number(o.total) || 0), 0);
-    const activeOrders = orders.filter((o) => ['received', 'preparing', 'ready'].includes(o.status) && !o.isDeleted);
+    const activeOrders = orders.filter((o) => !o.printedAt && !o.isDeleted && o.status !== 'served' && o.status !== 'cancelled');
 
     // Item popularity calculation
     const itemSales: Record<string, { name: string; count: number; revenue: number }> = {};

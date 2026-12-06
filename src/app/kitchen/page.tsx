@@ -7,6 +7,7 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import Image from 'next/image';
 import { Order, StaffUser, MenuItem } from '@/lib/types';
 import StaffAuthModal from '@/components/StaffAuthModal';
+import { useStaffActivity } from '@/lib/useStaffActivity';
 import AccountPanel from '@/components/AccountPanel';
 import SearchableDishPicker from '@/components/SearchableDishPicker';
 import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/clientLog';
@@ -20,6 +21,7 @@ const getKitchenAuthHeaders = (): Record<string, string> => {
 
 export default function KitchenDashboard() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  useStaffActivity('kitchen', isAuthenticated, setIsAuthenticated);
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
   const [isAccountPanelOpen, setIsAccountPanelOpen] = useState(false);
   const [staffName, setStaffName] = useState('');
@@ -34,7 +36,6 @@ export default function KitchenDashboard() {
   const [historyRefreshCooldown, setHistoryRefreshCooldown] = useState(false);
   const [historyRefreshSuccess, setHistoryRefreshSuccess] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
-  const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
 
   // Concurrency & in-flight locks to prevent data fetch spam
   const isFetchingOrdersRef = useRef(false);
@@ -320,24 +321,9 @@ export default function KitchenDashboard() {
     return Array.from(map.values()).sort((a, b) => b.createdAt - a.createdAt);
   }, [orders, historyOrders, recentServed]);
 
-  // 15-day history filter (strictly orders from the last 15 days; older kept hidden)
   const filteredHistoryOrders = useMemo(() => {
-    const fifteenDaysAgo = new Date();
-    fifteenDaysAgo.setDate(fifteenDaysAgo.getDate() - 15);
-    fifteenDaysAgo.setHours(0, 0, 0, 0);
-    const cutoffTimestamp = fifteenDaysAgo.getTime();
-
     return allCombinedOrders.filter((o) => {
-      const isWithin15Days = o.createdAt >= cutoffTimestamp;
-      const isCustomBill = Boolean(
-        o.specialInstructions?.toLowerCase().includes('custom') ||
-        o.specialInstructions?.toLowerCase().includes('manual') ||
-        o.specialInstructions?.toLowerCase().includes('kitchen')
-      );
-      if (!isWithin15Days && !isCustomBill) return false;
-
-      if (historyStatusFilter !== 'all' && o.status !== historyStatusFilter) return false;
-
+      if (!o.printedAt && !o.isDeleted && o.status !== 'served' && o.status !== 'cancelled') return false;
       if (historySearch.trim()) {
         const q = historySearch.toLowerCase().trim();
         const num = (o.orderNumber || '').toLowerCase();
@@ -348,7 +334,7 @@ export default function KitchenDashboard() {
       }
       return true;
     });
-  }, [allCombinedOrders, historyStatusFilter, historySearch]);
+  }, [allCombinedOrders, historySearch]);
 
   // ── CUSTOM / PREVIOUS ORDER BILL CREATION ──
   const openCustomBillModal = async () => {
@@ -673,7 +659,7 @@ export default function KitchenDashboard() {
   };
 
   // Filter columns
-  const receivedOrders = orders.filter((o) => !o.isDeleted && !o.printedAt && o.status !== 'cancelled');
+  const receivedOrders = orders.filter((o) => !o.isDeleted && !o.printedAt && o.status !== 'served' && o.status !== 'cancelled');
 
   // Dynamic window / tab title alert for kitchen staff
   useEffect(() => {
@@ -826,7 +812,7 @@ export default function KitchenDashboard() {
           className={`kds-view-btn ${kitchenViewMode === 'history' ? 'active' : ''}`}
         >
           <span><Icon name="receipt" /> Order History</span>
-          <span className="kds-view-badge">Past 15 Days</span>
+          <span className="kds-view-badge">Past Orders</span>
         </button>
 
         <button
@@ -1028,8 +1014,8 @@ export default function KitchenDashboard() {
         <div className="kds-section-view">
           <div className="kds-section-header">
             <div className="kds-section-title-wrap">
-              <h2><Icon name="receipt" /> Kitchen Order History (Past 15 Days)</h2>
-              <p>Showing orders from the past 15 days ({filteredHistoryOrders.length} records). Older orders are kept hidden.</p>
+              <h2><Icon name="receipt" /> Kitchen Order History (Past Orders)</h2>
+              <p>{filteredHistoryOrders.length} past orders</p>
             </div>
 
             <div className="kds-section-controls">
@@ -1040,20 +1026,6 @@ export default function KitchenDashboard() {
                 onChange={(e) => setHistorySearch(e.target.value)}
                 className="kds-search-input"
               />
-
-              <select
-                value={historyStatusFilter}
-                onChange={(e) => setHistoryStatusFilter(e.target.value)}
-                className="kds-search-input"
-                style={{ minWidth: 140, cursor: 'pointer' }}
-              >
-                <option value="all">All Statuses</option>
-                <option value="served">Served</option>
-                <option value="ready">Ready</option>
-                <option value="preparing">In Prep</option>
-                <option value="received">New Orders</option>
-                <option value="cancelled">Cancelled</option>
-              </select>
 
               <button
                 type="button"
@@ -1092,8 +1064,8 @@ export default function KitchenDashboard() {
           {filteredHistoryOrders.length === 0 ? (
             <div className="empty-kds-state" style={{ background: '#FFF', borderRadius: 14, border: '1px solid #E5DFD7' }}>
               <span className="empty-icon"><Icon name="receipt" /></span>
-              <p>No orders found in the past 15 days</p>
-              <span className="empty-sub">Past dining and takeaway orders completed within 15 days are logged here.</span>
+              <p>No past orders found</p>
+              <span className="empty-sub">Printed bills and past orders appear here.</span>
               <button
                 type="button"
                 onClick={openCustomBillModal}
@@ -1123,6 +1095,7 @@ export default function KitchenDashboard() {
                     <tr key={ord.id}>
                       <td>
                         <strong style={{ fontFamily: 'var(--font-mono, monospace)', color: '#1C1917' }}>{ord.orderNumber}</strong>
+                        {ord.printedAt && <div>Bill printed</div>}
                       </td>
                       <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
                         <div><Icon name="calendar" /> {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>

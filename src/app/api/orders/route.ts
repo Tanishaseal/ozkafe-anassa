@@ -10,6 +10,16 @@ import { OrderStatus } from '@/lib/types';
 import { verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
 import { checkRateLimit, getClientIdentifier, rateLimitProfiles } from '@/lib/rateLimit';
 
+async function getOrderLedger() {
+  const pageSize = 500;
+  const orders = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await getOrders({ limit: pageSize, offset });
+    orders.push(...page);
+    if (page.length < pageSize) return orders;
+  }
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -36,28 +46,16 @@ export async function GET(request: Request) {
       if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
         return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
       }
-      const orders = await getOrders({ limit: 500 });
+      const orders = await getOrderLedger();
       return NextResponse.json(orders);
     }
 
-    // 2. Kitchen Order History query (Strictly 15 days prior; rest kept hidden)
+    // 2. Kitchen order history
     if (history === 'true') {
       if (!verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) {
         return NextResponse.json({ error: 'Unauthorized. Kitchen or Admin staff access required.' }, { status: 401 });
       }
-      const fifteenDaysAgo = new Date();
-      fifteenDaysAgo.setDate(fifteenDaysAgo.getDate() - 15);
-      fifteenDaysAgo.setHours(0, 0, 0, 0);
-      const cutoffTime = fifteenDaysAgo.getTime();
-      const allOrders = await getOrders({ limit: 1000 });
-      // Filter orders from the past 15 calendar days or any custom/manual recorded bills
-      const historyOrders = allOrders.filter(
-        (o) =>
-          o.createdAt >= cutoffTime ||
-          o.specialInstructions?.toLowerCase().includes('custom') ||
-          o.specialInstructions?.toLowerCase().includes('manual') ||
-          o.specialInstructions?.toLowerCase().includes('kitchen')
-      );
+      const historyOrders = (await getOrderLedger()).filter(o => o.printedAt || o.isDeleted || o.status === 'served' || o.status === 'cancelled');
       return NextResponse.json(historyOrders);
     }
 
