@@ -13,13 +13,17 @@ test('Every priced PDF item is discoverable; Mint Lemon Ginger works on phone, t
     const menu = await response.json();
     const pdfItems = menu.items.filter(i => /^(hc|ic|cb|tea|ss|fb|bk)-(c)?\d+$/.test(i.id));
     assert.equal(pdfItems.length, 76);
-    await page.goto('/');
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#splash-screen .splash-logo')).toBeVisible();
+    await expect(page.locator('.christmas-poster')).toHaveCount(0);
     if (menu.settings.christmasOfferEnabled) {
       const poster = page.getByRole('dialog', { name: 'Christmas offer' });
       const close = poster.getByRole('button', { name: 'Close Christmas offer' });
       for (const [width, height] of [[320,568], [844,390], [768,1024], [1366,768]]) {
         await page.setViewportSize({ width, height });
         await expect(close).toBeVisible();
+        await expect(page.locator('#splash-screen')).toHaveCount(0);
+        assert.ok((await poster.boundingBox()).width <= Math.min(340, width * .75) + 1);
         await expect.poll(() => poster.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
         for (const element of [poster.locator('img'), close]) {
           const box = await element.boundingBox();

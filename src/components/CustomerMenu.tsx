@@ -177,7 +177,7 @@ export default function CustomerMenu({
 
   // Splash timeout
   useEffect(() => {
-    const timer = setTimeout(() => setIsSplashVisible(false), 2000);
+    const timer = setTimeout(() => setIsSplashVisible(false), 2400);
     return () => clearTimeout(timer);
   }, []);
 
@@ -1057,8 +1057,8 @@ export default function CustomerMenu({
         </div>
       )}
       {/* ── SPLASH SCREEN ── */}
-      {settings.christmasOfferEnabled !== false && <ChristmasOffer />}
-      {settings.christmasOfferEnabled === false && isSplashVisible && (
+      {!isSplashVisible && settings.christmasOfferEnabled !== false && <ChristmasOffer />}
+      {isSplashVisible && (
         <div id="splash-screen">
           <div className="splash-inner">
             <Image
