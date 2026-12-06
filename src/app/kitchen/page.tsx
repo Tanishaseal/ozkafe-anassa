@@ -1,5 +1,6 @@
 'use client';
 import { paymentModeLabel } from '@/lib/paymentMode';
+import { rawbtStore, thermalReceiptIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 
@@ -75,6 +76,15 @@ export default function KitchenDashboard() {
   });
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
   const [printRequested, setPrintRequested] = useState(false);
+  function printBill(order: Order) {
+    setPrintOrder(order);
+    const intent = /Android/i.test(navigator.userAgent) && thermalReceiptIntent(order, kitchenSettings.gstPercent);
+    if (intent) {
+      window.location.assign(intent);
+    } else {
+      setPrintRequested(true);
+    }
+  }
   const [confirmingPrintId, setConfirmingPrintId] = useState<string | null>(null);
   const confirmPrinted = async (order: Order) => {
     if (!window.confirm('Confirm that this bill has printed successfully on the printer?')) return;
@@ -984,7 +994,7 @@ export default function KitchenDashboard() {
                         </div>
 
                         <div className="kds-card-actions">
-                          <button className="kds-action-btn btn-start-prep" onClick={() => {setPrintOrder(order); setPrintRequested(true);}}><Icon name="printer" /> Print Bill</button>
+                          <button className="kds-action-btn btn-start-prep" onClick={() => printBill(order)}><Icon name="printer" /> Print Bill</button>
 
                           <button
                             type="button"
@@ -1164,7 +1174,7 @@ export default function KitchenDashboard() {
                             >
                               <Icon name="receipt" /> View Bill
                             </button>
-                            <button type="button" className="btn-kds-view-receipt" onClick={() => {setPrintOrder(ord);setPrintRequested(true);}}><Icon name="printer" /> Print Bill</button>
+                            <button type="button" className="btn-kds-view-receipt" onClick={() => printBill(ord)}><Icon name="printer" /> Print Bill</button>
                           </div>
                         )}
                       </td>
@@ -1342,12 +1352,20 @@ export default function KitchenDashboard() {
                   <button
                     className="btn-solid"
                     style={{ flex: 1, height: 40, background: '#5C381E', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}
-                    onClick={() => window.print()}
+                    onClick={() => printBill(printOrder)}
                   >
                     <Icon name="printer" /> Print Receipt
                   </button>
 
                 </div>
+                {/Android/i.test(navigator.userAgent) && (
+                  <details>
+                    <summary>Set up Bluetooth receipt printing</summary>
+                    <p>Disconnect the printer in OpenLabel and use receipt mode. In RawBT, select Bluetooth, choose your Seznik printer, and run a test print. Then tap Print Receipt.</p>
+                    <a href={rawbtStore} target="_blank" rel="noreferrer">Install RawBT for Android</a>
+                    <button type="button" onClick={() => window.print()}>Use system printer</button>
+                  </details>
+                )}
 
               </div>
             </div>

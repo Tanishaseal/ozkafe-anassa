@@ -1145,7 +1145,7 @@
   }
   .kot-print-area {
     position: static !important;
-    width: 80mm !important;
+    width: 58mm !important;
     max-width: 100% !important;
     box-sizing: border-box;
     margin: 0 !important;
@@ -1155,6 +1155,7 @@
     color: #000;
   }
   .kot-print-area tr { break-inside: avoid; }
+  .kot-print-area td:first-child { overflow-wrap: anywhere; }
 }
 
 /* ── AUTH MODAL & ACCOUNT PANEL ANIMATIONS & RESPONSIVE DESIGN ── */

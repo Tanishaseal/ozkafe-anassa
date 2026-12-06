@@ -3,6 +3,25 @@ const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium,expect}=require('@playwright/test');
 const baseURL=process.env.TEST_BASE_URL||'http://localhost:3101';
+test('Android Bluetooth handoff contains receipt lines and totals for the local RawBT driver', () => {
+  const fs = require('node:fs');
+  const ts = require('typescript');
+  const load = name => {
+    const source = fs.readFileSync('src/lib/' + name + '.ts', 'utf8');
+    const code = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
+    const exports = {};
+    new Function('require','exports',code)(path => load(path.slice(2)), exports);
+    return exports;
+  };
+  const {thermalReceiptIntent} = load('thermalReceipt');
+  const order = {orderNumber:'T-42',createdAt:0,subtotal:100,discountPercent:10,taxAmount:4.5,total:94.5,
+    items:[{name:'Café Latte',quantity:2,price:50}],isPaid:false,specialInstructions:'Payment method: Cash'};
+  const intent = thermalReceiptIntent(order,5);
+  assert.match(intent, /#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;/);
+  const text = Buffer.from(intent.slice('intent:base64,'.length,intent.indexOf('#')), 'base64').toString('ascii');
+  for (const line of ['T-42','Cafe Latte','2 x 50.00 = 100.00','Discount 10%: -10.00','Payment: Cash','TOTAL INR 94.50']) assert(text.includes(line));
+  assert.equal(thermalReceiptIntent({...order,items:[{name:'চা',quantity:1,price:10}]},5),null);
+});
 if(!baseURL.startsWith('http://localhost:'))throw Error('Local-only receipt tests');
 
 test('Kitchen print PDF includes every receipt row and total outside modal clipping', {timeout:90000}, async()=>{
