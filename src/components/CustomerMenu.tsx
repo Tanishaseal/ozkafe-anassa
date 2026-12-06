@@ -2,9 +2,10 @@
 import { paymentModeLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
+import ChristmasOffer from '@/components/ChristmasOffer';
 import { iconSvg, legacyIconNames } from '@/lib/icons';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
-import { MAX_ITEM_QUANTITY, menuPrice } from '@/lib/pricing';
+import { MAX_ITEM_QUANTITY, menuPrice, menuTotals } from '@/lib/pricing';
 import { payWithRazorpay } from '@/lib/razorpayClient';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -765,10 +766,7 @@ export default function CustomerMenu({
 
   const totalCartCount = Object.values(cart).reduce((sum, it) => sum + it.quantity, 0);
   const cartSubtotal = Object.values(cart).reduce((sum, it) => sum + it.price * it.quantity + (allowsCoffeeSyrups(it.id) ? (it.syrupSelections || []).slice(0, it.quantity).reduce((n, ids) => n + ids.length * syrupPrice(it.id), 0) : 0), 0);
-  const gstRate = (settings.gstPercent ?? 5) / 100;
-  // Calculate 5% GST accurately with 2 decimal precision without integer truncating/rounding
-  const cartTax = Number((cartSubtotal * gstRate).toFixed(2));
-  const cartGrandTotal = Number((cartSubtotal + cartTax).toFixed(2));
+  const { taxAmount: cartTax, total: cartGrandTotal, discountAmount, discountPercent, taxableAmount, gstPercent } = menuTotals(cartSubtotal, settings);
 
   // Handle Checkout / Place Order
   const handlePlaceOrder = async () => {
@@ -869,6 +867,7 @@ export default function CustomerMenu({
           isAddon: it.isAddon,
         }))),
         subtotal: cartSubtotal,
+        quotedDiscountPercent: discountPercent,
         taxAmount: cartTax,
         total: cartGrandTotal,
         specialInstructions: '',
@@ -1058,7 +1057,8 @@ export default function CustomerMenu({
         </div>
       )}
       {/* ── SPLASH SCREEN ── */}
-      {isSplashVisible && (
+      {settings.christmasOfferEnabled !== false && <ChristmasOffer />}
+      {settings.christmasOfferEnabled === false && isSplashVisible && (
         <div id="splash-screen">
           <div className="splash-inner">
             <Image
@@ -2069,7 +2069,9 @@ export default function CustomerMenu({
                   <div>
                     <span className="cart-total-label">Grand Total</span>
                     <div style={{ fontSize: 11, color: 'var(--text-grey)' }}>
-                      ₹{formatCurrency(cartSubtotal)} + {settings.gstPercent}% GST (₹{formatCurrency(cartTax)})
+                      <div>Subtotal ₹{formatCurrency(cartSubtotal)}</div>
+                      {discountPercent > 0 && <div>Christmas offer (10% off) −₹{formatCurrency(discountAmount)}</div>}
+                      <div>{gstPercent}% GST on ₹{formatCurrency(taxableAmount)}: ₹{formatCurrency(cartTax)}</div>
                     </div>
                   </div>
                   <span className="cart-total-price">₹{formatCurrency(cartGrandTotal)}</span>

@@ -15,6 +15,7 @@ export const initialSettings: CafeSettings = {
 
   // ── 2. Geofencing & Anti-Prank Security Guard ──
   geofencingEnabled: false,
+  christmasOfferEnabled: true,
   cafeLatitude: 22.5448,
   cafeLongitude: 88.4000,
   geofenceRadiusMeters: 150,

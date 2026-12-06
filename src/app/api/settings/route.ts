@@ -26,6 +26,7 @@ export async function GET(request: Request) {
       contactPhone: full.contactPhone,
       currencySymbol: full.currencySymbol,
       gstPercent: full.gstPercent,
+      christmasOfferEnabled: full.christmasOfferEnabled !== false,
       isOpen: full.isOpen,
       closedMessage: full.closedMessage,
       geofencingEnabled: full.geofencingEnabled,

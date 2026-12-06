@@ -78,7 +78,7 @@ export default function KitchenDashboard() {
   const [printRequested, setPrintRequested] = useState(false);
   function printBill(order: Order) {
     setPrintOrder(order);
-    const intent = /Android/i.test(navigator.userAgent) && thermalReceiptIntent(order, kitchenSettings.gstPercent);
+    const intent = /Android/i.test(navigator.userAgent) && thermalReceiptIntent(order, order.christmasOffer ? 5 : kitchenSettings.gstPercent);
     if (intent) {
       window.location.assign(intent);
     } else if (order === printOrder) {
@@ -1196,7 +1196,7 @@ export default function KitchenDashboard() {
           ? printOrder.subtotal
           : printOrder.items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
-        const gstPercent = kitchenSettings.gstPercent;
+        const gstPercent = printOrder.christmasOffer ? 5 : kitchenSettings.gstPercent;
         const orderTax = printOrder.taxAmount ?? 0;
 
         const halfRate = (gstPercent / 2).toFixed(1);

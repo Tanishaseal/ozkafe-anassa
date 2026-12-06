@@ -8,7 +8,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     const guest=await browser.newContext({baseURL,viewport:{width:390,height:844}});
     await guest.addInitScript(()=>localStorage.setItem('anassa_guest_profile',JSON.stringify({name:'Paid Guest',phone:'9999999923',flat:''})));
     const customer=await guest.newPage();await customer.goto('/');
-    await customer.locator('#splash-screen').waitFor({state:'detached'});
+    await customer.getByRole('button',{name:'Close Christmas offer'}).click();
     await customer.getByPlaceholder('Search coffees, bites & desserts...').fill('Corn');
     await customer.locator('.main-menu-search-result-item').filter({hasText:'Corn & Cheese Sandwich'}).click();
     await customer.locator('footer.action-bar button.btn-solid').click();

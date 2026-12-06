@@ -3,7 +3,8 @@ import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
-import { MAX_ITEM_QUANTITY, menuPrice } from '@/lib/pricing';
+import { MAX_ITEM_QUANTITY, menuPrice, menuTotals } from '@/lib/pricing';
+import { offerNotes } from '@/lib/offerMetadata';
 import { createOrder, getOrders, getOrderById, updateOrderStatus, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
 import { OrderStatus } from '@/lib/types';
@@ -333,9 +334,10 @@ export async function POST(request: Request) {
       }
     }
 
-    const gstRate = (settings.gstPercent ?? 5) / 100;
-    const serverTax = Number((serverSubtotal * gstRate).toFixed(2));
-    const serverTotal = Number((serverSubtotal + serverTax).toFixed(2));
+    const { taxAmount: serverTax, total: serverTotal, discountPercent } = menuTotals(serverSubtotal, settings);
+    if (body.quotedDiscountPercent !== undefined && body.quotedDiscountPercent !== discountPercent) {
+      return NextResponse.json({ error: 'The Christmas offer has changed. Refresh your menu and review the total before ordering.' }, { status: 409 });
+    }
 
     // 4. Minimum Order Subtotal Check
     if (settings.minOrderAmount && settings.minOrderAmount > 0 && serverSubtotal < settings.minOrderAmount) {
@@ -453,6 +455,7 @@ export async function POST(request: Request) {
         customerName, customerPhone: cleanPhone, customerFlat: customerFlat?.trim() || undefined,
         idempotencyKey, customerLat, customerLng, distanceMeters,
         items: validatedItems, subtotal: serverSubtotal, taxAmount: serverTax, total: serverTotal,
+        christmasOffer: discountPercent > 0, discountPercent,
         specialInstructions: ['Payment method: Cash', specialInstructions || ''].filter(Boolean).join('\n'),
         isPaid: false,
       });
@@ -473,7 +476,7 @@ export async function POST(request: Request) {
       subtotal: serverSubtotal,
       tax_amount: serverTax,
       total: serverTotal,
-      special_instructions: specialInstructions || '',
+      special_instructions: offerNotes(specialInstructions || '', discountPercent || undefined),
     });
 
     return NextResponse.json('order' in checkout ? { ...checkout, order: publicOrder(checkout.order) } : checkout);

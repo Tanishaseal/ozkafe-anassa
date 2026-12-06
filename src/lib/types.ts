@@ -75,6 +75,7 @@ export interface Order {
   taxAmount: number;
   total: number;
   discountPercent?: number; // Percentage reduction on subtotal before tax.
+  christmasOffer?: boolean;
   specialInstructions?: string;
   status: OrderStatus;
   isPaid?: boolean; // When true: bill has been settled / customer paid
@@ -101,6 +102,7 @@ export interface TableSession {
 }
 
 export interface CafeSettings {
+  christmasOfferEnabled?: boolean;
   // ── 1. Store Identity & Status ──
   cafeName: string;
   tagline: string;

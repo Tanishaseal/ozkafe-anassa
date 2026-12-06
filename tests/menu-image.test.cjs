@@ -12,7 +12,7 @@ test('Admin image editor persists, customer refreshes, landscape frame stays sta
     assert(login.ok());
     const guest=await browser.newPage({baseURL,viewport:{width:390,height:844}});
     await guest.goto('/');
-    await guest.locator('#splash-screen').waitFor({state:'detached'});
+    await guest.getByRole('button',{name:'Close Christmas offer'}).click();
     await guest.getByPlaceholder('Search coffees, bites & desserts...').fill('Americano');
     await guest.locator('.main-menu-search-result-item').filter({hasText:'Americano'}).click();
     const before=(await (await adminContext.request.get('/api/menu')).json()).items.find(i=>i.id==='hc-3');

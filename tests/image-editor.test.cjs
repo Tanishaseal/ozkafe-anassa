@@ -5,7 +5,7 @@ test('Image editor: upload, crop, rotate, flip, zoom, position, resize, reset, s
  const browser=await chromium.launch({headless:true,executablePath:process.env.TEST_CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'});
  try{
   const context=await browser.newContext({baseURL});const login=await context.request.post('/api/admin/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});assert(login.ok());
-  const guest=await browser.newPage({baseURL,viewport:{width:390,height:844}});await guest.goto('/');await guest.locator('#splash-screen').waitFor({state:'detached'});
+  const guest=await browser.newPage({baseURL,viewport:{width:390,height:844}});await guest.goto('/');await guest.getByRole('button',{name:'Close Christmas offer'}).click();
   await expect(guest.getByText('SIZE / SELECTION',{exact:true})).toHaveCount(0);await expect(guest.getByRole('link',{name:'Photo credits',exact:true})).toHaveCount(0);
   await guest.getByPlaceholder('Search coffees, bites & desserts...').fill('Americano');await guest.locator('.main-menu-search-result-item').filter({hasText:'Americano'}).click();
   const before=(await (await context.request.get('/api/menu')).json()).items.find(i=>i.id==='hc-3');

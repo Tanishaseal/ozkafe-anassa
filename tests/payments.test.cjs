@@ -31,7 +31,7 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     }
     const cashPayload={...payload,paymentMethod:'cash',isPaid:true,idempotencyKey:crypto.randomUUID()};
     const cash=(await json(await guest.post('/api/orders',{data:cashPayload}))).order;
-    assert.equal(cash.isPaid,false);assert.equal(cash.total,114.45);
+    assert.equal(cash.discountPercent,10);assert.equal(cash.taxAmount,4.91);assert.equal(cash.isPaid,false);assert.equal(cash.total,103.01);
     assert.match(cash.specialInstructions,/Payment method: Cash/);
     const retry=(await json(await guest.post('/api/orders',{data:cashPayload}))).order;
     assert.equal(retry.id,cash.id);
@@ -40,7 +40,7 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     await json(await admin.patch('/api/menu',{data:{id:'hc-3',stock:menu.items.find(i=>i.id==='hc-3').stock,isAvailable:true}}));
     const before=menu.items.find(i=>i.id==='hc-3').stock;
     const {checkout}=await json(await guest.post('/api/orders',{data:payload}));
-    assert.equal(checkout.amount,11445);
+    assert.equal(checkout.amount,10301);
     assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,before);
     assert(!(await json(await admin.get('/api/orders?status=active'))).some(o=>o.id===checkout.id));
     assert.equal((await json(await guest.post('/api/orders',{data:payload}))).checkout.orderId,checkout.orderId);
@@ -50,7 +50,7 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     const body={checkoutId:checkout.id,...proof};
     const confirmations=await Promise.all([guest.post('/api/payments/verify',{data:body}),guest.post('/api/payments/verify',{data:body})]);
     const saved=await Promise.all(confirmations.map(json));
-    assert.equal(saved[0].order.id,saved[1].order.id);assert.equal(saved[0].order.isPaid,true);assert.equal(saved[0].order.total,114.45);
+    assert.equal(saved[0].order.id,saved[1].order.id);assert.equal(saved[0].order.isPaid,true);assert.equal(saved[0].order.total,103.01);
     assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,before-1);
     assert.equal((await json(await admin.get('/api/orders?all=true'))).filter(o=>o.id===checkout.id).length,1);
     // Captured webhook recovers orders even if checkout's browser never returns.

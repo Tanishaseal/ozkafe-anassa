@@ -35,6 +35,7 @@ export async function GET(request: Request) {
         tagline: settings.tagline,
         address: settings.address,
         gstPercent: settings.gstPercent,
+        christmasOfferEnabled: settings.christmasOfferEnabled !== false,
         currencySymbol: settings.currencySymbol,
         isOpen: settings.isOpen,
         // Sensitive adminPin is intentionally NOT exposed to public

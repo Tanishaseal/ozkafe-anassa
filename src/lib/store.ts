@@ -1,4 +1,5 @@
-import { billTotals } from './pricing';
+import { billTotals, CHRISTMAS_GST } from './pricing';
+import { offerNotes, readOffer } from './offerMetadata';
 import { Category, MenuAddon, MenuItem, Order, OrderStatus, TableSession, CafeSettings, AuditLog, AuditAction, InventoryItem, StaffShift } from './types';
 import { initialCategories, initialMenuItems, initialAddons, initialSettings, initialInventory, initialStaff } from './initialData';
 import { supabaseServer, isSupabaseConfigured, assertStorageConfigured } from './supabaseServer';
@@ -687,6 +688,8 @@ async function createOrderUnlocked(data: {
   subtotal: number;
   taxAmount: number;
   total: number;
+  discountPercent?: number;
+  christmasOffer?: boolean;
   specialInstructions?: string;
   customerLat?: number;
   customerLng?: number;
@@ -752,6 +755,8 @@ async function createOrderUnlocked(data: {
       isAddon: (it as { isAddon?: boolean }).isAddon,
     })),
     subtotal: data.subtotal,
+    discountPercent: data.discountPercent,
+    christmasOffer: data.christmasOffer,
     taxAmount: data.taxAmount,
     total: data.total,
     specialInstructions: data.specialInstructions,
@@ -995,7 +1000,7 @@ function orderInstructionsWithMetadata(order: Order): string {
   const markers = [notes];
   if (order.isPaid) markers.push('[SETTLED:' + (order.paidAt || order.updatedAt) + ':' + (order.settledBy || 'Staff').replace(/[\[\]:]/g, '') + ']');
   if (order.isDeleted) markers.push('[DELETED_BY_' + (order.deletedBy || 'admin').toUpperCase() + ']');
-  return markers.filter(Boolean).join(' ');
+  return offerNotes(markers.filter(Boolean).join(' '), order.christmasOffer ? order.discountPercent : undefined);
 }
 
 export async function updateOrderDetails(orderId: string, updates: Partial<Order>, actor: 'admin' | 'kitchen' = 'admin', staffName?: string): Promise<Order | null> {
@@ -1014,7 +1019,7 @@ export async function updateOrderDetails(orderId: string, updates: Partial<Order
   }
   if (safeUpdates.items || 'discountPercent' in safeUpdates || (current.discountPercent && ['subtotal', 'taxAmount', 'total'].some(key => key in safeUpdates))) {
     const settings = await getCafeSettings();
-    const amounts = billTotals(safeUpdates.items || current.items, settings.gstPercent, safeUpdates.discountPercent ?? current.discountPercent ?? 0);
+    const amounts = billTotals(safeUpdates.items || current.items, current.christmasOffer ? CHRISTMAS_GST : settings.gstPercent, safeUpdates.discountPercent ?? current.discountPercent ?? 0);
     Object.assign(safeUpdates, { subtotal: amounts.subtotal, taxAmount: amounts.taxAmount, total: amounts.total, discountPercent: amounts.discountPercent });
   }
   if (safeUpdates.isPaid && current.isPaid) {
@@ -1028,7 +1033,7 @@ export async function updateOrderDetails(orderId: string, updates: Partial<Order
       dbUpdates[columns[key]] = ['createdAt', 'paidAt', 'deletedAt', 'printedAt'].includes(key) ? (value ? new Date(Number(value)).toISOString() : null) : key === 'tableNumber' ? String(value) : value;
     }
     // Receipt edits must not erase persisted legacy payment/deletion markers.
-    if ('specialInstructions' in safeUpdates) dbUpdates.special_instructions = orderInstructionsWithMetadata(updated);
+    if ('specialInstructions' in safeUpdates || (current.christmasOffer && 'discountPercent' in safeUpdates)) dbUpdates.special_instructions = orderInstructionsWithMetadata(updated);
     let { data, error } = await supabaseServer.from('orders').update(dbUpdates).eq('id', orderId).select().maybeSingle();
     // Older installations store these flags in special_instructions. Only retry
     // a missing-column rejection (the original UPDATE did not execute), never
@@ -1574,6 +1579,7 @@ interface OrderRow {
 }
 function mapOrderRow(row: OrderRow): Order {
   const instructions = row.special_instructions || '';
+  const offerDiscount = readOffer(instructions);
   const settled = instructions.match(/\[SETTLED:(\d+):([^\]]+)\]/);
   const deleted = instructions.match(/\[DELETED_BY_([^\]]+)\]/);
   return {
@@ -1581,8 +1587,9 @@ function mapOrderRow(row: OrderRow): Order {
     tableKey: row.table_key, sessionId: row.session_id, idempotencyKey: row.idempotency_key,
     customerName: row.customer_name, customerPhone: row.customer_phone, customerFlat: row.customer_flat,
     items: row.items || [], subtotal: Number(row.subtotal ?? row.total), taxAmount: Number(row.tax_amount ?? 0), total: Number(row.total),
-    specialInstructions: instructions.replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '').trim(),
-    printedAt: row.printed_at ? Date.parse(row.printed_at) : undefined, printedBy: row.printed_by, discountPercent: Number(row.discount_percent ?? 0), status: row.status, isPaid: Boolean(row.is_paid || settled),
+    specialInstructions: offerNotes(instructions.replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '')),
+    christmasOffer: offerDiscount !== undefined,
+    printedAt: row.printed_at ? Date.parse(row.printed_at) : undefined, printedBy: row.printed_by, discountPercent: offerDiscount ?? Number(row.discount_percent ?? 0), status: row.status, isPaid: Boolean(row.is_paid || settled),
     paidAt: row.paid_at ? Date.parse(row.paid_at) : settled ? Number(settled[1]) : undefined,
     settledBy: row.settled_by || settled?.[2], isDeleted: Boolean(row.is_deleted || deleted),
     deletedBy: row.deleted_by || deleted?.[1]?.toLowerCase(), deletedAt: row.deleted_at ? Date.parse(row.deleted_at) : deleted ? Date.parse(row.updated_at) : undefined,

@@ -14,7 +14,21 @@ test('Every priced PDF item is discoverable; Mint Lemon Ginger works on phone, t
     const pdfItems = menu.items.filter(i => /^(hc|ic|cb|tea|ss|fb|bk)-(c)?\d+$/.test(i.id));
     assert.equal(pdfItems.length, 76);
     await page.goto('/');
-    await page.locator('#splash-screen').waitFor({ state: 'detached' });
+    if (menu.settings.christmasOfferEnabled) {
+      const poster = page.getByRole('dialog', { name: 'Christmas offer' });
+      const close = poster.getByRole('button', { name: 'Close Christmas offer' });
+      for (const [width, height] of [[320,568], [844,390], [768,1024], [1366,768]]) {
+        await page.setViewportSize({ width, height });
+        await expect(close).toBeVisible();
+        await expect.poll(() => poster.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+        for (const element of [poster.locator('img'), close]) {
+          const box = await element.boundingBox();
+          assert.ok(box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height);
+        }
+      }
+      await close.click();
+      await expect(poster).toBeHidden();
+    }
     for (const item of pdfItems) {
       await page.getByPlaceholder('Search coffees, bites & desserts...').fill(item.name);
       await page.locator('.main-menu-search-result-item').filter({ has: page.getByText(item.name, { exact: true }) }).click();

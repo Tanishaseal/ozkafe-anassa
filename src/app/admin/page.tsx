@@ -989,7 +989,7 @@ export default function AdminPage() {
     const previousEditingReceipt = editingReceiptOrder;
     const targetOrderId = editingReceiptOrder.id;
 
-    const { subtotal, taxAmount, total } = billTotals(editItems, settings.gstPercent ?? 5, editingReceiptOrder.discountPercent ?? 0);
+    const { subtotal, taxAmount, total } = billTotals(editItems, editingReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5, editingReceiptOrder.discountPercent ?? 0);
     const createdAt = editDateTime ? new Date(editDateTime).getTime() : editingReceiptOrder.createdAt;
 
     const updates: Partial<Order> = {
@@ -2805,6 +2805,11 @@ export default function AdminPage() {
                       className="admin-form-input"
                     />
                   </div>
+                  <label className="admin-form-group">
+                    <span className="admin-form-label">Christmas menu offer</span>
+                    <span><input type="checkbox" checked={settings.christmasOfferEnabled !== false}
+                      onChange={e => setSettings({ ...settings, christmasOfferEnabled: e.target.checked })} /> Show poster and apply 10% off before 5% GST</span>
+                  </label>
                 </div>
               </div>
 
@@ -3606,7 +3611,7 @@ export default function AdminPage() {
           ? selectedReceiptOrder.subtotal
           : selectedReceiptOrder.items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
-        const gstPercent = settings.gstPercent ?? 5;
+        const gstPercent = selectedReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5;
         const orderTax = selectedReceiptOrder.taxAmount ?? 0;
 
         const halfRate = (gstPercent / 2).toFixed(1);
@@ -3964,7 +3969,7 @@ export default function AdminPage() {
 
                 {/* 5. Live Pricing Breakdown Preview */}
                 {(() => {
-                  const { subtotal: sub, taxAmount: gst, total: tot } = billTotals(editItems, settings.gstPercent ?? 5, editingReceiptOrder.discountPercent ?? 0);
+                  const { subtotal: sub, taxAmount: gst, total: tot } = billTotals(editItems, editingReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5, editingReceiptOrder.discountPercent ?? 0);
                   return (
                     <div style={{ background: '#fff', border: '1px solid var(--adm-border)', borderRadius: 8, padding: 12, fontSize: 12.5 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -3973,7 +3978,7 @@ export default function AdminPage() {
                       </div>
                       <DiscountSummary order={{ subtotal: sub, discountPercent: editingReceiptOrder.discountPercent }} />
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, color: 'var(--adm-text-muted)' }}>
-                        <span>GST ({settings.gstPercent ?? 5}%):</span>
+                        <span>GST ({editingReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5}%):</span>
                         <span>₹{gst.toFixed(2)}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--adm-border)', fontWeight: 800, fontSize: 14 }}>

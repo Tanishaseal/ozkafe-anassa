@@ -38,12 +38,12 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     const created = await json(await guest.post('/api/orders', { data: payload }));
     const staffOrder = (await json(await guest.post('/api/orders', { data: { ...payload, items: [{ id: 'staff-black-tea', quantity: 1 }], idempotencyKey: crypto.randomUUID() } }))).order;
     assert.equal(staffOrder.items[0].name, 'Black Tea'); assert.equal(staffOrder.subtotal, 4.75);
-    assert.equal(staffOrder.total, 4.99);
+    assert.equal(staffOrder.total, 4.48);
     assert.ok((await json(await admin.get('/api/orders?status=active'))).some(order => order.id === staffOrder.id && order.items[0].id === 'staff-black-tea'));
     assert.ok((await json(await admin.get('/api/orders?all=true'))).some(order => order.id === staffOrder.id && order.subtotal === 4.75));
     await json(await admin.delete('/api/orders?id=' + staffOrder.id));
 
-    assert.equal(created.order.total, 93.45);
+    assert.equal(created.order.total, 84.11);
     for (const discountPercent of [-1, 101, '20', null]) {
       assert.equal((await admin.patch('/api/orders', { data: { id: created.order.id, action: 'edit_receipt', updates: { discountPercent } } })).status(), 400);
     }
