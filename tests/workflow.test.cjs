@@ -39,6 +39,12 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     const staffOrder = (await json(await guest.post('/api/orders', { data: { ...payload, items: [{ id: 'staff-black-tea', quantity: 1 }], idempotencyKey: crypto.randomUUID() } }))).order;
     assert.equal(staffOrder.items[0].name, 'Black Tea'); assert.equal(staffOrder.subtotal, 4.75);
     assert.equal(staffOrder.total, 4.48);
+    assert.deepEqual(await json(await admin.get('/api/orders?table=Takeaway')), []);
+    await json(await admin.get('/api/tables?table=Takeaway'));
+    const tracker = await admin.get('/api/orders?table=Takeaway');
+    assert.deepEqual(await json(tracker), []);
+    assert.match(tracker.headers()['cache-control'], /no-store/);
+    assert.ok((await json(await guest.get('/api/orders?table=Takeaway'))).some(o => o.id === created.order.id));
     assert.ok((await json(await admin.get('/api/orders?status=active'))).some(order => order.id === staffOrder.id && order.items[0].id === 'staff-black-tea'));
     assert.ok((await json(await admin.get('/api/orders?all=true'))).some(order => order.id === staffOrder.id && order.subtotal === 4.75));
     await json(await admin.delete('/api/orders?id=' + staffOrder.id));

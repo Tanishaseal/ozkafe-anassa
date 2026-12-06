@@ -19,7 +19,8 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await customer.locator('.sheet-footer button.btn-solid').click();
     const verified=await response;assert(verified.ok(),await verified.text());
     const order=(await verified.json()).order;assert.equal(order.isPaid,!cash);assert.equal(order.items[0].id,'fb-1');assert(!order.customerFlat);
-    await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Unsettled' : 'Paid');
+    await expect(customer.locator('.bottom-sheet')).not.toContainText(/unsettled|unpaid/i);
+    if (!cash) await expect(customer.locator('.bottom-sheet')).toContainText('Paid');
     await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
     const staff=await browser.newContext({baseURL});
     assert((await staff.request.post('/api/admin/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());

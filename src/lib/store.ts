@@ -846,8 +846,6 @@ export async function getOrders(filter?: {
   status?: OrderStatus | 'active' | 'customer';
   tableNumber?: number | string;
   sessionId?: string;
-  knownIds?: string[];
-  phone?: string;
   limit?: number;
   offset?: number;
 }): Promise<Order[]> {
@@ -877,7 +875,7 @@ export async function getOrders(filter?: {
               query = query.eq('table_number', tblStr);
             }
           }
-          if (filter?.sessionId && !filter?.phone && (!filter?.knownIds || filter.knownIds.length === 0)) {
+          if (filter?.sessionId) {
             query = query.eq('session_id', filter.sessionId);
           }
           if (filter?.limit) {
@@ -902,15 +900,7 @@ export async function getOrders(filter?: {
               });
             }
 
-            if (filter?.sessionId || (filter?.knownIds && filter.knownIds.length > 0) || filter?.phone) {
-              const fPhone = filter.phone ? filter.phone.replace(/\D/g, '').slice(-10) : '';
-              filtered = filtered.filter((o) => {
-                if (filter.knownIds && filter.knownIds.includes(o.id)) return true;
-                if (fPhone && o.customerPhone && (o.customerPhone.replace(/\D/g, '').slice(-10) === fPhone)) return true;
-                if (filter.sessionId && o.sessionId === filter.sessionId) return true;
-                return false;
-              });
-            }
+            if (filter?.sessionId) filtered = filtered.filter(o => o.sessionId === filter.sessionId);
 
             return normalizeAndSyncOrders(filtered).filter(o => filter?.status !== 'customer' || ['received', 'preparing', 'ready'].includes(o.status) || !o.isPaid && o.status === 'served' || Date.now() - o.updatedAt < 86400000);
           }
@@ -936,15 +926,7 @@ export async function getOrders(filter?: {
       } else if (filter?.status && filter.status !== 'customer') {
         list = list.filter((o) => o.status === filter.status);
       }
-      if (filter?.sessionId || (filter?.knownIds && filter.knownIds.length > 0) || filter?.phone) {
-        const fPhone = filter.phone ? filter.phone.replace(/\D/g, '').slice(-10) : '';
-        list = list.filter((o) => {
-          if (filter.knownIds && filter.knownIds.includes(o.id)) return true;
-          if (fPhone && o.customerPhone && (o.customerPhone.replace(/\D/g, '').slice(-10) === fPhone)) return true;
-          if (filter.sessionId && o.sessionId === filter.sessionId) return true;
-          return false;
-        });
-      }
+      if (filter?.sessionId) list = list.filter(o => o.sessionId === filter.sessionId);
       if (filter?.tableNumber !== undefined) {
         list = list.filter((o) => isSameTable(o.tableNumber, filter.tableNumber));
       }

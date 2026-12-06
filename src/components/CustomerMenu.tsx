@@ -340,7 +340,7 @@ export default function CustomerMenu({
       }
 
       // 4. Fetch active orders for this specific table session (Restores state if page closed and re-scanned!)
-      fetchSessionOrders(initialTable, existingSessionId);
+      fetchSessionOrders(initialTable);
     };
 
     initTableSession();
@@ -367,41 +367,12 @@ export default function CustomerMenu({
   }, [customerFlat, customerName, customerPhone]);
 
   // Fetch orders strictly bound to this dining session + recover local placed orders (concurrency-locked)
-  const fetchSessionOrders = async (tbl: string, sessId: string) => {
+  const fetchSessionOrders = async (tbl: string) => {
     if (isFetchingOrdersRef.current) return;
     isFetchingOrdersRef.current = true;
     try {
-      const savedOrdersStr = typeof window !== 'undefined' ? localStorage.getItem('anassa_orders') : null;
-      let knownIds = '';
-      if (savedOrdersStr) {
-        try {
-          const ids: string[] = JSON.parse(savedOrdersStr);
-          if (Array.isArray(ids) && ids.length > 0) {
-            knownIds = ids.slice(0, 15).join(',');
-          }
-        } catch {}
-      }
-
-      let effPhone = customerPhone?.trim() || '';
-      if (!effPhone && typeof window !== 'undefined') {
-        try {
-          const profStr = localStorage.getItem('anassa_guest_profile');
-          if (profStr) {
-            const prof = JSON.parse(profStr);
-            if (prof.phone) effPhone = prof.phone;
-          }
-        } catch {}
-      }
-
-      const qParams = new URLSearchParams({
-        table: String(tbl),
-        _t: String(Date.now()),
-      });
-      if (sessId) qParams.set('session', sessId);
-      if (knownIds) qParams.set('knownIds', knownIds);
-      if (effPhone) qParams.set('phone', effPhone);
-
-      const res = await fetch(`/api/orders?${qParams.toString()}`);
+      const params = new URLSearchParams({ table: tbl });
+      const res = await fetch(`/api/orders?${params}`, { cache: 'no-store' });
       if (res.ok) {
         const data: Order[] = await res.json();
         if (Array.isArray(data)) {
@@ -477,7 +448,7 @@ export default function CustomerMenu({
 
     const pollInterval = activeOrders.length > 0 ? 5000 : 25000;
     const interval = setInterval(() => {
-      fetchSessionOrders(initialTable, tableSessionId);
+      fetchSessionOrders(initialTable);
     }, pollInterval);
     return () => clearInterval(interval);
   }, [initialTable, tableSessionId, activeOrders.length]);
@@ -487,7 +458,7 @@ export default function CustomerMenu({
     const handleOnline = () => {
       setIsOffline(false);
       if (initialTable && tableSessionId) {
-        fetchSessionOrders(initialTable, tableSessionId);
+        fetchSessionOrders(initialTable);
       }
     };
     const handleOffline = () => setIsOffline(true);
@@ -963,8 +934,6 @@ export default function CustomerMenu({
         try {
           const checkParams = new URLSearchParams({
             table: String(initialTable),
-            phone: cleanedPhone,
-            session: tableSessionId,
             _t: String(Date.now()),
           });
           const checkRes = await fetch(`/api/orders?${checkParams.toString()}`);
@@ -1115,7 +1084,7 @@ export default function CustomerMenu({
               onClick={() => {
                 setIsTrackerOpen(true);
                 if (activeOrders.length === 0) {
-                  fetchSessionOrders(initialTable, tableSessionId);
+                  fetchSessionOrders(initialTable);
                 }
               }}
               aria-label="Track Order"
@@ -2184,7 +2153,7 @@ export default function CustomerMenu({
                   <p style={{ margin: '0 0 16px', fontSize: 14 }}>No active orders in progress right now.</p>
                   <button
                     onClick={() => {
-                      fetchSessionOrders(initialTable, tableSessionId);
+                      fetchSessionOrders(initialTable);
                     }}
                     style={{
                       padding: '8px 18px',
@@ -2212,6 +2181,7 @@ export default function CustomerMenu({
                     <div
                       key={ord.id}
                       style={{
+                        overflowWrap: 'anywhere',
                         padding: '16px',
                         border: '1px solid var(--border-subtle)',
                         borderRadius: 14,
@@ -2219,7 +2189,7 @@ export default function CustomerMenu({
                         background: 'var(--bg-card-elevated)',
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
                         <div>
                           <span style={{ fontWeight: 800, fontSize: 15 }}>{ord.orderNumber}</span>
                           <span style={{ fontSize: 12, color: 'var(--text-grey)', marginLeft: 8 }}>
@@ -2264,9 +2234,7 @@ export default function CustomerMenu({
                         </div>}
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                           <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: 13 }}>₹{ord.total.toFixed(2)}</span>
-                          <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: ord.isPaid ? '#DCFCE7' : '#FEF3C7', color: ord.isPaid ? '#166534' : '#92400E' }}>
-                            <IconText>{ord.isPaid ? '✓ Paid' : '⏳ Unsettled'}</IconText>
-                          </span>
+                          {ord.isPaid && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: '#DCFCE7', color: '#166534' }}>Paid</span>}
                         </div>
                         {ord.customerFlat && (
                           <div style={{ width: '100%', fontWeight: 700, color: 'var(--brand-accent)', marginTop: 2 }}>

@@ -1,10 +1,9 @@
 import crypto from 'crypto';
 import { staffRoles } from './auditAccess';
 
-// Secret key for HMAC token signing (falls back to persistent stable default if not in env)
 function sessionSecret(): string {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
-  if (process.env.VERCEL) throw new Error('SESSION_SECRET must be configured on Vercel');
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) throw new Error('SESSION_SECRET must be configured in production');
   return 'anassa-local-development-only';
 }
 

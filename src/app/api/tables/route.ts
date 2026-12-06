@@ -43,7 +43,7 @@ export async function GET(request: Request) {
           tableNumber,
           sessionToken,
           sessionId,
-        });
+        }, { headers: { 'Cache-Control': 'private, no-store' } });
 
         // Set table session cookie
         response.cookies.set(`oz_tbl_session_${tableNumber}`, sessionToken, {

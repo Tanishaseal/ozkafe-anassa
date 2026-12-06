@@ -26,7 +26,6 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const table = searchParams.get('table');
-    const sessionId = searchParams.get('session');
     const status = searchParams.get('status');
     const all = searchParams.get('all');
     const history = searchParams.get('history');
@@ -88,12 +87,11 @@ export async function GET(request: Request) {
 
     // 4. Table orders query (e.g. for customer re-scan state restoration)
     if (table) {
-      const isStaff = verifyAuthHeaderOrCookie(request, ['kitchen', 'admin']);
-      const tableSession = getTableSessionFromRequest(request, table);
-      if (!isStaff && !tableSession?.sessionId) return NextResponse.json([]);
-      const tableOrders = await getOrders({ tableNumber: table, sessionId: isStaff ? undefined : tableSession!.sessionId, status: 'customer' });
-      const sanitized = isStaff ? tableOrders : tableOrders.map(publicOrder);
-      return NextResponse.json(sanitized);
+      const session = getTableSessionFromRequest(request, table);
+      const orders = session?.sessionId
+        ? await getOrders({ tableNumber: table, sessionId: session.sessionId, status: 'customer' })
+        : [];
+      return NextResponse.json(orders.map(publicOrder), { headers: { 'Cache-Control': 'private, no-store' } });
     }
 
     // Default: Return empty if no valid query parameters
