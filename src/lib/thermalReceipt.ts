@@ -1,5 +1,5 @@
 import type { Order } from './types';
-import { paymentModeLabel } from './paymentMode';
+import { paymentModeLabel, receiptPaymentLabel } from './paymentMode';
 import { roundMoney } from './pricing';
 
 const rawbtPackage = 'ru.a402d.rawbtprinter';
@@ -12,7 +12,7 @@ export function thermalReceiptIntent(order: Order, gstPercent: number) {
   const subtotal = order.subtotal || order.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
   const date = new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
   const lines = ['OZKAFE ANASSA', 'Order: ' + order.orderNumber, date,
-    order.settledBy?.startsWith('Razorpay TEST') ? 'TEST PAYMENT - PAID' : order.isPaid ? 'PAID' : 'UNPAID',
+    receiptPaymentLabel(order).replace(' · ', ' - '),
     'Payment: ' + paymentModeLabel(order), 'Amounts in INR', '--------------------------------'];
   for (const item of order.items) {
     lines.push(item.selectedSize && item.selectedSize !== 'Regular' ? item.name + ' (' + item.selectedSize + ')' : item.name);

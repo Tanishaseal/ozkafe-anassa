@@ -633,6 +633,17 @@
   color: #FFFFFF;
 }
 
+.stepper-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.action-bar > .qty-stepper {
+  flex: 2;
+  min-height: 48px;
+  justify-content: center;
+}
+
 .stepper-val {
   font-size: 15px;
   font-weight: 700;

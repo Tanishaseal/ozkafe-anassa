@@ -1,5 +1,7 @@
 import type { MenuItem } from './types';
 
+export const MAX_ITEM_QUANTITY = 10;
+
 export const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 export function menuPrice(item: MenuItem, size?: string): number {

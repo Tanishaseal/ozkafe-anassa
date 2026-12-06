@@ -24,6 +24,11 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     await json(await admin.delete('/api/orders?id='+manual.id+'&permanent=true'));
     const payload={tableNumber:'Takeaway',customerName:'Payment Test',customerPhone:'9999999991',customerFlat:'',items:[{id:'hc-3',quantity:1,price:1}],total:1,idempotencyKey:crypto.randomUUID()};
     const menu=await json(await guest.get('/api/menu'));
+    for (const paymentMethod of ['cash','online']) {
+      const overLimit=await guest.post('/api/orders',{data:{...payload,paymentMethod,items:[{id:'hc-3',quantity:1},{id:'hc-3',quantity:10}]}});
+      assert.equal(overLimit.status(),400);
+      assert.match((await overLimit.json()).error,/up to 10/);
+    }
     const cashPayload={...payload,paymentMethod:'cash',isPaid:true,idempotencyKey:crypto.randomUUID()};
     const cash=(await json(await guest.post('/api/orders',{data:cashPayload}))).order;
     assert.equal(cash.isPaid,false);assert.equal(cash.total,114.45);

@@ -1,5 +1,5 @@
 'use client';
-import { paymentModeLabel } from '@/lib/paymentMode';
+import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { rawbtStore, thermalReceiptIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
@@ -81,6 +81,8 @@ export default function KitchenDashboard() {
     const intent = /Android/i.test(navigator.userAgent) && thermalReceiptIntent(order, kitchenSettings.gstPercent);
     if (intent) {
       window.location.assign(intent);
+    } else if (order === printOrder) {
+      window.print();
     } else {
       setPrintRequested(true);
     }
@@ -472,6 +474,7 @@ export default function KitchenDashboard() {
 
     const optId = `opt-custom-${Date.now()}`;
     const optNum = `oz-anassa-${Math.floor(Date.now() / 1000).toString().slice(-4)}`;
+    const notes = customBillNotes.trim() || `Custom bill recorded from Kitchen by ${currentUser?.name || staffName || 'Kitchen Staff'}`;
     const optimisticCustomOrder: Order = {
       id: optId,
       orderNumber: optNum,
@@ -490,7 +493,7 @@ export default function KitchenDashboard() {
       subtotal,
       taxAmount,
       total,
-      specialInstructions: customBillNotes.trim() || `Custom bill recorded from Kitchen by ${currentUser?.name || staffName || 'Kitchen Staff'}`,
+      specialInstructions: customBillIsPaid ? `Payment method: ${customBillPaymentMethod}\n${notes}` : notes,
       createdAt: customCreatedAt,
       updatedAt: Date.now(),
       status: 'served',
@@ -526,7 +529,7 @@ export default function KitchenDashboard() {
       subtotal,
       taxAmount,
       total,
-      specialInstructions: customBillNotes.trim() || `Custom bill recorded from Kitchen by ${currentUser?.name || staffName || 'Kitchen Staff'}`,
+      specialInstructions: optimisticCustomOrder.specialInstructions,
       createdAt: customCreatedAt,
       status: 'served',
       isPaid: customBillIsPaid,
@@ -1212,6 +1215,9 @@ export default function KitchenDashboard() {
               style={{
                 position: 'relative',
                 maxWidth: 420,
+                overflowY: 'auto',
+                display: 'block',
+                overscrollBehavior: 'contain',
                 padding: '22px 24px',
                 background: '#FFFFFF',
                 backgroundColor: '#FFFFFF',
@@ -1275,7 +1281,7 @@ export default function KitchenDashboard() {
                     Order ID: {printOrder.orderNumber}
                   </div>
                   <div style={{fontSize:11,fontWeight:700,marginTop:4}}>
-                    {printOrder.settledBy?.startsWith('Razorpay TEST') ? 'TEST PAYMENT · PAID' : printOrder.isPaid ? 'PAID' : 'UNPAID'}
+                    {receiptPaymentLabel(printOrder)}
                   </div>
                   <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>
                     {new Date(printOrder.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, {new Date(printOrder.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}

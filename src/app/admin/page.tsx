@@ -1,6 +1,6 @@
 'use client';
 import { isAuditOwner } from '@/lib/auditAccess';
-import { paymentModeLabel } from '@/lib/paymentMode';
+import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 import MenuImageField from '@/components/MenuImageField';
@@ -3692,7 +3692,7 @@ export default function AdminPage() {
                     })}
                   </div>
 
-                  <div style={{ fontSize: 12, marginBottom: 8 }}>Payment mode: {paymentModeLabel(selectedReceiptOrder)}<br />Payment status: {selectedReceiptOrder.isPaid ? 'Paid' : 'Unpaid'}{selectedReceiptOrder.isPaid && selectedReceiptOrder.paidAt && <><br />Paid at: {new Date(selectedReceiptOrder.paidAt).toLocaleString('en-IN')}</>}</div>
+                  <div style={{ fontSize: 12, marginBottom: 8 }}>Payment mode: {paymentModeLabel(selectedReceiptOrder)}<br />{receiptPaymentLabel(selectedReceiptOrder)}{selectedReceiptOrder.isPaid && selectedReceiptOrder.paidAt && <><br />Paid at: {new Date(selectedReceiptOrder.paidAt).toLocaleString('en-IN')}</>}</div>
                   {/* PRICES, GST & TOTAL */}
                   <div style={{ padding: '12px 0', fontSize: 11.5 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>

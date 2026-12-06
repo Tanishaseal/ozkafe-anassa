@@ -3,7 +3,7 @@ import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
-import { menuPrice } from '@/lib/pricing';
+import { MAX_ITEM_QUANTITY, menuPrice } from '@/lib/pricing';
 import { createOrder, getOrders, getOrderById, updateOrderStatus, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
 import { OrderStatus } from '@/lib/types';
@@ -277,6 +277,13 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: `Dish "${it.name || it.id}" is not on our current menu` }, { status: 400 });
       }
 
+      const itemId = (regularItem || addonItem)!.id;
+      const itemQuantity = (quantities.get(itemId) ?? 0) + rawQty;
+      if (itemQuantity > MAX_ITEM_QUANTITY) {
+        return NextResponse.json({ error: `You can order up to ${MAX_ITEM_QUANTITY} of each item per order.` }, { status: 400 });
+      }
+      quantities.set(itemId, itemQuantity);
+
       if (regularItem) {
         if (!regularItem.isAvailable || (typeof regularItem.stock === 'number' && regularItem.stock <= 0)) {
           return NextResponse.json({
@@ -284,8 +291,7 @@ export async function POST(request: Request) {
             code: 'ITEM_SOLD_OUT',
           }, { status: 400 });
         }
-        quantities.set(it.id, (quantities.get(it.id) || 0) + rawQty);
-        if (typeof regularItem.stock === 'number' && regularItem.stock < quantities.get(it.id)!) {
+        if (typeof regularItem.stock === 'number' && regularItem.stock < itemQuantity) {
           return NextResponse.json({
             error: `Only ${regularItem.stock} portion(s) left of "${regularItem.name}". Please reduce quantity.`,
             code: 'INSUFFICIENT_STOCK',

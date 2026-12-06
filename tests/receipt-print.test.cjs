@@ -19,6 +19,8 @@ test('Android Bluetooth handoff contains receipt lines and totals for the local 
   const intent = thermalReceiptIntent(order,5);
   assert.match(intent, /#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;/);
   const text = Buffer.from(intent.slice('intent:base64,'.length,intent.indexOf('#')), 'base64').toString('ascii');
+  assert(text.includes('\nCASH\n'));
+  assert(!text.includes('UNPAID'));
   for (const line of ['T-42','Cafe Latte','2 x 50.00 = 100.00','Discount 10%: -10.00','Payment: Cash','TOTAL INR 94.50']) assert(text.includes(line));
   assert.equal(thermalReceiptIntent({...order,items:[{name:'চা',quantity:1,price:10}]},5),null);
 });
@@ -40,8 +42,10 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
       for(const [width,height] of [[390,844],[1440,900]]){
         await page.setViewportSize({width,height});
         await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
-        // Mimic a user scrolling the bill before opening print preview.
-        await page.locator('.admin-modal-box').evaluate(el=>{el.scrollTop=el.scrollHeight;});
+        const modal = page.locator('.admin-modal-box');
+        await modal.hover();
+        await page.mouse.wheel(0,4000);
+        await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeInViewport();
         await page.emulateMedia({media:'print'});
         const geometry=await page.locator('.kot-print-area').evaluate(el=>{
           const clipped=[];for(let p=el.parentElement;p;p=p.parentElement){const c=getComputedStyle(p);if(['hidden','auto','scroll','clip'].includes(c.overflowY)||c.position==='fixed')clipped.push(p.className||p.tagName);}

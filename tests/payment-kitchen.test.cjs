@@ -34,6 +34,10 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       await kitchen.setViewportSize({width,height});
       await card.getByRole('button',{name:'View Bill',exact:true}).click();
       await expect(kitchen.locator('.kot-print-area')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
+      if (cash) {
+        await expect(kitchen.locator('.kot-print-area').getByText('CASH',{exact:true})).toBeVisible();
+        await expect(kitchen.locator('.kot-print-area')).not.toContainText('UNPAID');
+      }
       await expect(kitchen.getByRole('button',{name:'Edit Receipt',exact:true})).toHaveCount(0);
       await expect(kitchen.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
       await kitchen.getByRole('button',{name:'Print Receipt',exact:true}).click();

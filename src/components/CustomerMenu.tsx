@@ -4,7 +4,7 @@ import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 import { iconSvg, legacyIconNames } from '@/lib/icons';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
-import { menuPrice } from '@/lib/pricing';
+import { MAX_ITEM_QUANTITY, menuPrice } from '@/lib/pricing';
 import { payWithRazorpay } from '@/lib/razorpayClient';
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
@@ -12,6 +12,10 @@ import Image from 'next/image';
 import photoLayout from '@/data/menu-photo-layout.json';
 import { Category, MenuItem, MenuAddon, CartItem, Order, CafeSettings } from '@/lib/types';
 import { logActionError, logActionSuccess } from '@/lib/clientLog';
+
+function cartQuantity(cart: Record<string, CartItem>, id: string) {
+  return Object.values(cart).reduce((sum, item) => sum + (item.id === id ? item.quantity : 0), 0);
+}
 
 interface CustomerMenuProps {
   initialCategories: Category[];
@@ -61,7 +65,6 @@ export default function CustomerMenu({
 
   const [activeCategoryIdx, setActiveCategoryIdx] = useState(0);
   const [activeItemIdx, setActiveItemIdx] = useState(0);
-  const [quantity, setQuantity] = useState(0);
 
   // Modals
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
@@ -112,7 +115,6 @@ export default function CustomerMenu({
         setActiveItemIdx(itemIdx);
       }
     }
-    setQuantity(1);
     setMenuSearch('');
     setTimeout(() => {
       heroImageRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -281,7 +283,13 @@ export default function CustomerMenu({
         try {
           const savedCart = JSON.parse(savedCartStr);
           if (savedCart && Object.keys(savedCart).length > 0) {
-            setCart(Object.fromEntries(Object.entries(savedCart as Record<string, CartItem>).filter(([, item]) => !item.isAddon)));
+            const restored: Record<string, CartItem> = {};
+            for (const [key, item] of Object.entries(savedCart as Record<string, CartItem>)) {
+              if (!item || item.isAddon || !Number.isInteger(item.quantity)) continue;
+              const quantity = Math.min(item.quantity, MAX_ITEM_QUANTITY - cartQuantity(restored, item.id));
+              if (quantity > 0) restored[key] = { ...item, quantity, syrupSelections: item.syrupSelections?.slice(0, quantity) };
+            }
+            setCart(restored);
           }
         } catch {
           // ignore error
@@ -501,7 +509,6 @@ export default function CustomerMenu({
     const firstItemIndex = flattenedItems.findIndex((it) => it.categoryId === cat.id);
     if (firstItemIndex !== -1) {
       setActiveItemIdx(firstItemIndex);
-      setQuantity(0);
 
       // Scroll thumbnail track
       if (thumbnailTrackRef.current) {
@@ -524,7 +531,6 @@ export default function CustomerMenu({
   // Jump to Item
   const handleSelectItem = (itemIdx: number) => {
     setActiveItemIdx(itemIdx);
-    setQuantity(0);
 
     const it = flattenedItems[itemIdx];
     if (it) {
@@ -546,6 +552,12 @@ export default function CustomerMenu({
   const currentSizes = activeItem?.sizes && activeItem.sizes.length > 0 ? activeItem.sizes : ['Regular'];
   const selectedSize = currentSizes[0] || 'Regular';
   const selectedPrice = activeItem ? menuPrice(activeItem, selectedSize) : 0;
+  const activeCartKey = `${activeItem?.id}_${selectedSize}`;
+  const quantity = cart[activeCartKey]?.quantity ?? 0;
+  function canIncrease(current: Record<string, CartItem>, id: string) {
+    const menuItem = items.find(item => item.id === id);
+    return menuItem?.isAvailable && cartQuantity(current, id) < Math.min(MAX_ITEM_QUANTITY, menuItem.stock ?? MAX_ITEM_QUANTITY);
+  }
 
   // Visual Fly-to-Cart Drag Animation using Web Animations API (direct to document.body)
   const triggerFlyAnimation = (
@@ -695,25 +707,16 @@ export default function CustomerMenu({
   const handleAddToCart = (e?: React.MouseEvent) => {
     if (!activeItem || !activeItem.isAvailable || (typeof activeItem.stock === 'number' && activeItem.stock <= 0)) return;
 
-    const effQty = quantity <= 0 ? 1 : quantity;
-
-    const cartKey = `${activeItem.id}_${selectedSize}`;
-    const existing = cart[cartKey];
-    const newQty = existing ? existing.quantity + effQty : effQty;
-    if (typeof activeItem.stock === 'number' && newQty > activeItem.stock) {
-      console.warn(`[OZKAFE Inventory] Only ${activeItem.stock} item(s) available in stock for "${activeItem.name}".`);
-      return;
-    }
-
-    setCart((prev) => ({
+    const cartKey = activeCartKey;
+    setCart((prev) => prev[cartKey] || !canIncrease(prev, activeItem.id) ? prev : ({
       ...prev,
       [cartKey]: {
         id: activeItem.id,
         cartKey,
         name: activeItem.name,
         price: selectedPrice,
-        quantity: newQty,
-        syrupSelections: Array.from({ length: newQty }, (_, index) => existing?.syrupSelections?.[index] || []),
+        quantity: 1,
+        syrupSelections: [[]],
         selectedSize,
         category: activeItem.category,
       },
@@ -725,7 +728,6 @@ export default function CustomerMenu({
     // Trigger cart pop
     setCartBadgePop(true);
     setTimeout(() => setCartBadgePop(false), 400);
-    setQuantity(0);
   };
 
   const toggleSyrup = (key: string, index: number, syrupId: string) => {
@@ -742,6 +744,7 @@ export default function CustomerMenu({
     setCart((prev) => {
       const existing = prev[cartKey];
       if (!existing) return prev;
+      if (delta > 0 && !canIncrease(prev, existing.id)) return prev;
       const nextQty = existing.quantity + delta;
       if (nextQty <= 0) {
         const copy = { ...prev };
@@ -1395,32 +1398,6 @@ export default function CustomerMenu({
         </section>
       )}
 
-      {/* ── CONTROLS SECTION ── */}
-      {activeItem && (
-        <section className="controls-section">
-          <div className="control-group align-right">
-            <span className="control-label">QUANTITY</span>
-            <div className="qty-stepper">
-              <button
-                className="stepper-btn"
-                onClick={() => setQuantity((q) => Math.max(0, q - 1))}
-                aria-label="Decrease"
-              >
-                −
-              </button>
-              <span className="stepper-val">{quantity}</span>
-              <button
-                className="stepper-btn"
-                onClick={() => setQuantity((q) => q + 1)}
-                aria-label="Increase"
-              >
-                +
-              </button>
-            </div>
-          </div>
-        </section>
-      )}
-
       {/* ── BOTTOM ACTION BAR ── */}
       <footer className="action-bar">
         {activeItem && allowsCoffeeSyrups(activeItem.id) && (
@@ -1437,10 +1414,16 @@ export default function CustomerMenu({
         </button>
         )}
 
-        <button
+        {activeItem && quantity > 0 ? (
+          <div className="qty-stepper" role="group" aria-label="Quantity in your order">
+            <button className="stepper-btn" onClick={() => updateCartItemQuantity(activeCartKey, -1)} aria-label="Decrease">−</button>
+            <span className="stepper-val" aria-live="polite">{quantity}</span>
+            <button className="stepper-btn" disabled={!canIncrease(cart, activeItem.id)} onClick={() => updateCartItemQuantity(activeCartKey, 1)} aria-label="Increase">+</button>
+          </div>
+        ) : <button
           className="btn-solid"
           onClick={(e) => handleAddToCart(e)}
-          disabled={!activeItem?.isAvailable || (typeof activeItem?.stock === 'number' && activeItem.stock <= 0)}
+          disabled={!activeItem || !canIncrease(cart, activeItem.id)}
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
@@ -1448,9 +1431,9 @@ export default function CustomerMenu({
             <path d="M16 10a4 4 0 0 1-8 0"></path>
           </svg>
           {activeItem?.isAvailable && (typeof activeItem?.stock !== 'number' || activeItem.stock > 0)
-            ? (quantity > 0 ? `ADD TO ORDER (${quantity})` : 'ADD TO ORDER')
+            ? 'ADD TO ORDER'
             : 'SOLD OUT'}
-        </button>
+        </button>}
       </footer>
 
       {/* ── PROFESSIONAL MENU DIRECTORY SIDEBAR / DRAWER ── */}
@@ -1863,6 +1846,7 @@ export default function CustomerMenu({
                         <button
                           className="stepper-btn"
                           onClick={() => updateCartItemQuantity(item.cartKey, 1)}
+                          disabled={!canIncrease(cart, item.id)}
                         >
                           +
                         </button>
