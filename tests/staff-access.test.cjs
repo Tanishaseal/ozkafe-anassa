@@ -59,7 +59,14 @@ test('Owner can sign in on a phone, reopen admin and access audits', async () =>
   const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {
     const page = await browser.newPage({baseURL, viewport:{width:320,height:568}});
+    await page.addInitScript(() => {
+      if (!sessionStorage.getItem('legacy-login-seeded')) {
+        localStorage.setItem('oz_last_id_admin', 'previous@example.com');
+        sessionStorage.setItem('legacy-login-seeded', '1');
+      }
+    });
     await page.goto('/admin');
+    await expect(page.getByLabel('Email address')).toHaveValue('');
     await page.getByLabel('Email address').fill('sonmarinventure@gmail.com');
     await page.getByLabel('Password').fill('fixture-staff-password');
     await page.getByRole('button',{name:/sign in|unlock/i}).click();
@@ -70,5 +77,12 @@ test('Owner can sign in on a phone, reopen admin and access audits', async () =>
     await page.getByRole('button',{name:'Audit Logs',exact:true}).click();
     await expect(page.getByRole('option',{name:'All Actors'})).toBeAttached();
     await expect(page.getByLabel('Audit verification code')).toHaveCount(0);
+    page.on('dialog', d => d.accept());
+    await page.getByTitle('Click to view & customize account').click();
+    await page.getByRole('button', {name:/Lock Console & Sign Out/}).click();
+    await expect(page.getByLabel('Email address')).toHaveValue('');
+    await expect(page.getByLabel('Password')).toHaveValue('');
+    await expect(page.getByText(/Security Guard · 100% Pure Veg/)).toHaveCount(0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('oz_last_id_admin')), null);
   } finally { await browser.close(); }
 });

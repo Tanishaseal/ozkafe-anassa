@@ -26,15 +26,10 @@ export default function StaffAuthModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  // Load last used identifier from localStorage if available
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      const savedId = localStorage.getItem(`oz_last_id_${consoleType}`);
-      if (savedId) {
-        setIdentifier(savedId);
-      }
-    }
-  }, [consoleType]);
+    localStorage.removeItem('oz_last_id_admin');
+    localStorage.removeItem('oz_last_id_kitchen');
+  }, []);
 
   if (!isOpen) return null;
 
@@ -51,7 +46,8 @@ export default function StaffAuthModal({
       });
       const data = await res.json();
       if (res.ok && data.staff) {
-        localStorage.setItem(`oz_last_id_${consoleType}`, email);
+        setIdentifier('');
+        setPassword('');
         localStorage.removeItem('oz_admin_token');
         localStorage.removeItem('oz_kitchen_token');
         onAuthenticated(data.staff);
@@ -153,13 +149,13 @@ export default function StaffAuthModal({
             </div>
           )}
 
-          <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <form onSubmit={handleLogin} autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 5 }}>
                 Email address
               </label>
               <input
-                type="email" aria-label="Email address" autoComplete="username"
+                type="email" aria-label="Email address" autoComplete="off"
                 required
                 placeholder="Enter your registered email"
                 value={identifier}
@@ -183,7 +179,7 @@ export default function StaffAuthModal({
               </label>
               <input
                 type="password"
-                autoComplete="current-password"
+                autoComplete="off"
                 aria-label="Password"
                 required
                 placeholder="••••"
@@ -225,19 +221,6 @@ export default function StaffAuthModal({
           </form>
         </div>
 
-        {/* FOOTER */}
-        <div
-          style={{
-            padding: '12px 24px',
-            background: 'var(--adm-surface-elevated, #FAF8F5)',
-            borderTop: '1px solid var(--adm-border, #E5DFD7)',
-            textAlign: 'center',
-            fontSize: 11,
-            color: 'var(--adm-text-muted, #73675C)',
-          }}
-        >
-          Security Guard · 100% Pure Veg · EM Bypass, Kolkata
-        </div>
       </div>
     </div>
   );
