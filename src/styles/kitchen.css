@@ -1214,3 +1214,24 @@
 }
 .kds-receipts-board .empty-kds-state { grid-column: 1 / -1; }
 .kds-receipts-board .kds-card-actions { flex-wrap: wrap; }
+.admin-modal-box.kds-custom-bill-dialog {
+  display: block;
+  max-height: calc(100dvh - 40px);
+  padding: clamp(12px, 3vw, 26px);
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.admin-modal-box.kds-custom-bill-dialog > form {
+  overflow: visible;
+}
+
+@media (max-width: 480px) {
+  .kds-custom-bill-dialog .searchable-dish-picker-root > button > div {
+    flex-wrap: wrap;
+  }
+  .kds-custom-bill-dialog .searchable-dish-picker-root > button > div > span:first-child {
+    flex-basis: 100%;
+  }
+}

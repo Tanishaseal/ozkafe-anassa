@@ -164,7 +164,7 @@ export async function POST(request: Request) {
       const order = await createOrder({
         tableNumber: tableNumber || 'Takeaway',
         customerName: customerName || 'Counter Walk-in',
-        customerPhone: customerPhone || '9830000000',
+        customerPhone: customerPhone || '',
         customerFlat: customerFlat || undefined,
         items: items || [],
         subtotal: Number(subtotal) || 0,

@@ -11,5 +11,5 @@ export function paymentModeLabel(order: Pick<Order, 'specialInstructions' | 'set
 export function receiptPaymentLabel(order: Pick<Order, 'specialInstructions' | 'settledBy' | 'isPaid'>) {
   if (order.settledBy?.startsWith('Razorpay TEST')) return 'TEST PAYMENT · PAID';
   if (paymentModeLabel(order) === 'Cash') return order.isPaid ? 'CASH · PAID' : 'CASH';
-  return order.isPaid ? 'PAID' : 'UNPAID';
+  return order.isPaid ? 'PAID' : paymentModeLabel(order);
 }

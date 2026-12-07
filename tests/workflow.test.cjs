@@ -25,6 +25,7 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
       for (const createdAt of [Date.now() - 86400000, Date.now() - 1000]) {
         const result = await json(await admin.post(endpoint, { data: { ...payload, createdAt } }));
         assert.equal(result.order.createdAt, createdAt);
+        assert.equal(result.order.customerPhone, '');
         await json(await admin.delete('/api/orders?id=' + result.order.id + '&permanent=true'));
       }
     }

@@ -695,7 +695,7 @@ export default function AdminPage() {
     }
     setSaveSuccessMsg('Cash payment recorded on the bill.');
     setTimeout(() => setSaveSuccessMsg(''), 4000);
-    logOptimisticSuccess('Admin Bill Marked Settled Instantly', { orderId });
+    logOptimisticSuccess('Admin payment recorded', { orderId });
 
     // ── STEP 2: BACKGROUND DATABASE SYNC ──
     let res: Response | null = null;
@@ -720,19 +720,19 @@ export default function AdminPage() {
       const data = await res.json();
       const updated = data.order || { id: orderId, ...settledUpdates };
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
-      logActionSuccess('Admin Bill Settle Persisted to Database', { orderId });
+      logActionSuccess('Admin payment saved', { orderId });
     } catch (err) {
       // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
       setOrders(previousOrders);
       setSelectedReceiptOrder(previousReceipt);
       logActionError({
-        action: 'Admin Settle Bill',
+        action: 'Record payment',
         endpoint: '/api/orders',
         method: 'PATCH',
         payload: { id: orderId, action: 'settle_bill' },
         status: res?.status,
         error: err,
-        rollbackState: { orderId, restoredStatus: 'unsettled' },
+        rollbackState: { orderId, paymentRecorded: false },
       });
     }
   };
@@ -816,7 +816,7 @@ export default function AdminPage() {
       orderNumber: optNum,
       tableNumber: manualTable,
       customerName: manualGuest.trim() || 'Counter Guest',
-      customerPhone: manualPhone.trim() || '9830000000',
+      customerPhone: manualPhone.trim(),
       customerFlat: manualFlat.trim() || undefined,
       items: [{
         id: item.id,
@@ -852,7 +852,7 @@ export default function AdminPage() {
     const payload = {
       tableNumber: manualTable,
       customerName: manualGuest.trim() || 'Counter Guest',
-      customerPhone: manualPhone.trim() || '9830000000',
+      customerPhone: manualPhone.trim(),
       customerFlat: manualFlat.trim() || undefined,
       items: [{ 
         id: item.id, 
@@ -2361,7 +2361,7 @@ export default function AdminPage() {
                                       </span>
                                     ) : (
                                       <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FEF3C7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                                        <Icon name="clock" /> UNPAID
+                                        {paymentModeLabel(ord)}
                                       </span>
                                     )}
                                   </div>

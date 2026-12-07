@@ -31,6 +31,22 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(card).toBeVisible();
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(card.getByRole('button')).toHaveCount(3);
+    if (cash) {
+      await kitchen.locator('.kds-custom-bill-btn').click();
+      const bill = kitchen.getByRole('dialog', {name: /Add Custom Bill/});
+      await bill.getByRole('button', {name: /Add Another Dish/}).click();
+      await bill.getByLabel('Payment received').check();
+      for (const [width,height] of [[320,568],[844,390],[768,1024],[1440,900]]) {
+        await kitchen.setViewportSize({width,height});
+        await bill.evaluate(el => el.scrollTop = el.scrollHeight);
+        await expect(bill.getByRole('button', {name: /Record Bill/})).toBeInViewport();
+        assert(await bill.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        await bill.evaluate(el => el.scrollTop = 0);
+        await expect(bill.getByRole('heading')).toBeInViewport();
+      }
+      await expect(bill).not.toContainText(/unpaid|settle/i);
+      await bill.getByRole('button', {name: 'Close', exact: true}).first().click();
+    }
     for(const [width,height] of [[390,844],[844,390],[1440,900]]){
       await kitchen.setViewportSize({width,height});
       await card.getByRole('button',{name:'View Bill',exact:true}).click();

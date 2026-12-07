@@ -158,7 +158,7 @@ export async function POST(request: Request) {
       const order = await createOrder({
         tableNumber: tableNumber || 'Takeaway',
         customerName: customerName ? customerName.trim() : 'Counter Guest',
-        customerPhone: customerPhone ? customerPhone.trim() : '9830000000',
+        customerPhone: customerPhone ? customerPhone.trim() : '',
         customerFlat: customerFlat ? customerFlat.trim() : undefined,
         items: items.map((it: import('@/lib/types').OrderItem) => ({
           id: it.id,
@@ -541,7 +541,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({
         success: true,
         order: updated,
-        message: `Order #${order.orderNumber} successfully marked as PAID & SETTLED`,
+        message: `Order #${order.orderNumber} payment recorded`,
       });
     }
 

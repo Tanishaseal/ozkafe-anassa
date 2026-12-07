@@ -17,7 +17,11 @@ export async function GET(request: Request) {
     const actor = searchParams.get('actor') || undefined;
     const isCsv = searchParams.get('export') === 'csv';
 
-    const logs = await getAuditLogs({ limit, action, actor });
+    const records = await getAuditLogs({ limit, action, actor });
+    const logs = records.map(log => ({
+      ...log,
+      details: log.details.replace(/\bsettledBy(?=:)/g, 'Payment recorded by'),
+    }));
 
     if (isCsv) {
       // Export audit logs to CSV
@@ -25,7 +29,7 @@ export async function GET(request: Request) {
       const rows = logs.map((l) => [
         `"${new Date(l.timestamp).toISOString()}"`,
         `"${l.actor}"`,
-        `"${l.action}"`,
+        `"${l.action === 'BILL_SETTLED' ? 'PAYMENT_RECORDED' : l.action}"`,
         `"${l.details.replace(/"/g, '""')}"`,
         `"${l.ipAddress || ''}"`,
         `"${(l.userAgent || '').replace(/"/g, '""')}"`,

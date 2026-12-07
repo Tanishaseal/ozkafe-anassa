@@ -480,7 +480,7 @@ export default function KitchenDashboard() {
       orderNumber: optNum,
       tableNumber: customBillTable,
       customerName: customBillGuest.trim() || 'Counter Walk-in',
-      customerPhone: customBillPhone.trim() || '9830000000',
+      customerPhone: customBillPhone.trim(),
       customerFlat: customBillFlat.trim() || undefined,
       items: customBillItems.map((it) => ({
         id: it.id,
@@ -516,7 +516,7 @@ export default function KitchenDashboard() {
       action: 'kitchen_custom_order',
       tableNumber: customBillTable,
       customerName: customBillGuest.trim() || 'Counter Walk-in',
-      customerPhone: customBillPhone.trim() || '9830000000',
+      customerPhone: customBillPhone.trim(),
       customerFlat: customBillFlat.trim() || undefined,
       items: customBillItems.map((it) => ({
         id: it.id,
@@ -1099,7 +1099,7 @@ export default function KitchenDashboard() {
                     <th>Customer</th>
                     <th>Items Summary</th>
                     <th>Total</th>
-                    <th>Settlement Status</th>
+                    <th>Payment</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -1157,7 +1157,7 @@ export default function KitchenDashboard() {
                           </span>
                         ) : (
                           <span className="settle-badge-unpaid" style={{ fontSize: 11 }}>
-                            <Icon name="clock" /> UNSETTLED
+                            {paymentModeLabel(ord)}
                           </span>
                         )}
                       </td>
@@ -1383,14 +1383,12 @@ export default function KitchenDashboard() {
       {isCustomBillModalOpen && (
         <div className="admin-modal-overlay" onClick={() => setIsCustomBillModalOpen(false)}>
           <div
-            className="admin-modal-box"
+            className="admin-modal-box kds-custom-bill-dialog"
+            role="dialog" aria-modal="true" aria-labelledby="kds-custom-bill-title"
             style={{
               maxWidth: 540,
-              maxHeight: '90vh',
-              overflowY: 'auto',
               background: '#FFFFFF',
               borderRadius: 16,
-              padding: '22px 26px',
               boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
             }}
             onClick={(e) => e.stopPropagation()}
@@ -1398,7 +1396,7 @@ export default function KitchenDashboard() {
             {/* Modal Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid #E5DFD7', paddingBottom: 14, marginBottom: 16 }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#1A1410', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <h3 id="kds-custom-bill-title" style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#1A1410', display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span><Icon name="receipt" /></span> + Add Custom Bill (Previous Order)
                 </h3>
                 <p style={{ margin: '4px 0 0', fontSize: 12, color: '#78716C', lineHeight: 1.4 }}>
@@ -1547,7 +1545,7 @@ export default function KitchenDashboard() {
                   </button>
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: '#F8F6F2', padding: 12, borderRadius: 10, border: '1px solid #E5DFD7', maxHeight: 220, overflowY: 'auto' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, background: '#F8F6F2', padding: 12, borderRadius: 10, border: '1px solid #E5DFD7' }}>
                   {customBillItems.map((item, idx) => {
                     const menuItem = availableMenuItems.find((m) => m.id === item.id);
                     const sizes = menuItem?.sizes && menuItem.sizes.length > 0 ? menuItem.sizes : ['Regular'];
@@ -1565,7 +1563,7 @@ export default function KitchenDashboard() {
                           border: '1px solid #E5DFD7',
                         }}
                       >
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'center' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 8, alignItems: 'center' }}>
                           <SearchableDishPicker
                             items={availableMenuItems}
                             selectedId={item.id}
@@ -1684,7 +1682,7 @@ export default function KitchenDashboard() {
               {/* 5. Payment & Settlement Status */}
               <div style={{ background: '#FAF8F5', padding: '12px 14px', borderRadius: 10, border: '1px solid #E5DFD7' }}>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 6 }}>
-                  <Icon name="card" /> Settlement Status
+                  <Icon name="card" /> Payment
                 </label>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <label
@@ -1709,7 +1707,7 @@ export default function KitchenDashboard() {
                       onChange={() => setCustomBillIsPaid(false)}
                       style={{ accentColor: '#8E402A' }}
                     />
-                    <span><Icon name="clock" /> Unsettled (Collect Later)</span>
+                    <span><Icon name="clock" /> Collect later</span>
                   </label>
 
                   <label
@@ -1734,12 +1732,12 @@ export default function KitchenDashboard() {
                       onChange={() => setCustomBillIsPaid(true)}
                       style={{ accentColor: '#15803D' }}
                     />
-                    <span><Icon name="check" /> Already Settled / Paid</span>
+                    <span><Icon name="check" /> Payment received</span>
                   </label>
                 </div>
 
                 {customBillIsPaid && (
-                  <div style={{ marginTop: 10, display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
                     <span style={{ fontSize: 11.5, fontWeight: 600, color: '#44403C' }}>Payment Method:</span>
                     {(['Cash', 'UPI', 'Card'] as const).map((method) => (
                       <button
@@ -1774,7 +1772,7 @@ export default function KitchenDashboard() {
                   <div style={{ background: '#2A2118', color: '#FFFFFF', padding: '12px 16px', borderRadius: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontSize: 11.5, color: '#D6CEC3' }}>
-                        Subtotal: ₹{subtotal.toFixed(2)} + GST 5%: ₹{taxAmount.toFixed(2)}
+                        Subtotal: ₹{subtotal.toFixed(2)} + GST {kitchenSettings.gstPercent}%: ₹{taxAmount.toFixed(2)}
                       </div>
                       <div style={{ fontSize: 11, color: '#A8A29E', marginTop: 2 }}>
                         {customBillItems.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)} items · Direct to History & Admin
