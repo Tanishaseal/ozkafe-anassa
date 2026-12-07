@@ -1089,7 +1089,7 @@ export default function KitchenDashboard() {
               </button>
             </div>
           ) : (
-            <div className="kds-history-table-box" style={{ overflowX: 'auto' }}>
+            <div className="kds-history-table-box" tabIndex={0} role="region" aria-label="Past orders table">
               <table className="kds-history-table">
                 <thead>
                   <tr>
@@ -1135,6 +1135,7 @@ export default function KitchenDashboard() {
                         <strong style={{ fontSize: 14 }}>₹{ord.total}</strong>
                       </td>
                       <td>
+                        <div>Payment mode: {paymentModeLabel(ord)}</div>
                         {ord.isDeleted || ord.status === 'cancelled' || ord.deletedBy === 'admin' ? (
                           <span
                             style={{
@@ -1155,11 +1156,7 @@ export default function KitchenDashboard() {
                           <span className="settle-badge-paid" style={{ fontSize: 11 }}>
                             <Icon name="check" /> PAID
                           </span>
-                        ) : (
-                          <span className="settle-badge-unpaid" style={{ fontSize: 11 }}>
-                            {paymentModeLabel(ord)}
-                          </span>
-                        )}
+                        ) : null}
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         {ord.isDeleted || ord.status === 'cancelled' || ord.deletedBy === 'admin' ? (

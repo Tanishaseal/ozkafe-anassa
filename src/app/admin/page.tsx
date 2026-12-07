@@ -2357,7 +2357,7 @@ export default function AdminPage() {
                                     </span>
                                     {ord.isPaid ? (
                                       <span style={{ fontSize: 10, fontWeight: 800, color: '#15803D', background: '#DCFCE7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                                        <Icon name="check" /> PAID
+                                        <Icon name="check" /> PAID · {paymentModeLabel(ord)}
                                       </span>
                                     ) : (
                                       <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FEF3C7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>

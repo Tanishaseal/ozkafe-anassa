@@ -83,6 +83,30 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber})).toHaveCount(0);
     await kitchen.getByRole('button',{name:/Order History/}).click();
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText('Bill printed');
+    await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
+    if (cash) {
+      const methods = ['Card', 'UPI', 'Cash'];
+      const history = Array.from({length:38}, (_, i) => ({
+        ...printed, id:'history-' + i, orderNumber:'history-' + i, isPaid:true,
+        createdAt:printed.createdAt - (i+1)*1000,
+        specialInstructions:'Payment method: ' + methods[i % methods.length],
+      }));
+      await kitchen.route('**/api/orders?history=true*', route => route.fulfill({json:history}));
+      await kitchen.reload();
+      await kitchen.getByRole('button',{name:/Order History/}).click();
+      const last = kitchen.getByRole('row').filter({hasText:'history-37'});
+      await expect(last).toContainText('Payment mode: UPI');
+      for (const [width,height] of [[320,568],[844,390],[1366,600]]) {
+        await kitchen.setViewportSize({width,height});
+        const section = kitchen.locator('.kds-section-view');
+        await section.evaluate(el => el.scrollTop = 0);
+        await section.hover();
+        await kitchen.mouse.wheel(0,10000);
+        await expect.poll(() => section.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2);
+        await kitchen.getByRole('region',{name:'Past orders table'}).evaluate(el => el.scrollLeft = el.scrollWidth);
+        await expect(last.getByRole('button',{name:'View Bill'})).toBeInViewport();
+      }
+    }
     await expect(kitchen.getByRole('button',{name:/Add Custom Bill/}).first()).toBeVisible();
     const admin=await staff.newPage();await admin.goto('/admin');
     await expect(admin.locator('.admin-layout')).toBeVisible();

@@ -8,6 +8,7 @@
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   background-color: #F8F6F2;
   color: #1A1410;
@@ -677,7 +678,7 @@
    ═══════════════════════════════════════════════════════ */
 .kds-section-view {
   flex: 1;
-  height: calc(100vh - 126px);
+  min-height: 0;
   overflow-y: auto;
   padding: 20px 24px;
   display: flex;
@@ -890,10 +891,12 @@
 
 /* ── HISTORY TABLE & LAYOUT ── */
 .kds-history-table-box {
+  flex: 0 0 auto;
+  min-width: 0;
   background: #FFFFFF;
   border: 1px solid #E5DFD7;
   border-radius: 14px;
-  overflow: hidden;
+  overflow-x: auto;
   box-shadow: 0 2px 8px rgba(30, 20, 15, 0.03);
 }
 
@@ -951,7 +954,6 @@
 /* Mobile Screens (Under 768px) */
 @media (max-width: 767px) {
   .kitchen-wrapper {
-    height: 100vh;
     overflow: hidden;
   }
 
@@ -1078,7 +1080,6 @@
 
   .kds-section-view {
     padding: 12px;
-    height: calc(100vh - 180px);
     gap: 12px;
   }
 
