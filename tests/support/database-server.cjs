@@ -17,6 +17,7 @@ async function start() {
   const salt = randomBytes(16).toString('hex');
   const hash = scryptSync('fixture-staff-password', salt, 64).toString('hex');
   await db.query('INSERT INTO cafe_settings(key,value) VALUES($1,$2)', ['staff_password_scrypt', JSON.stringify({salt,hash})]);
+  await db.query('INSERT INTO cafe_settings(key,value) VALUES($1,$2)', ['staff_password_scrypt:primerolexyt704@gmail.com', JSON.stringify({salt,hash:scryptSync('fixture-kitchen-password', salt, 64).toString('hex')})]);
   await db.exec(fs.readFileSync('supabase/migrations/20261113_workflow.sql','utf8'));
     await db.exec(fs.readFileSync('supabase/migrations/20261115_order_discounts.sql','utf8'));
   await db.exec(fs.readFileSync('supabase/migrations/20261202_payments.sql','utf8'));

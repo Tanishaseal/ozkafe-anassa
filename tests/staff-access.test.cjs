@@ -32,6 +32,29 @@ test('Each panel enforces its email allowlist and password', async () => {
   }
 });
 
+test('Dedicated kitchen account edits its own profile and uses only its own password', async () => {
+  const ctx = await request.newContext({baseURL});
+  try {
+    const email = 'Primerolexyt704@gmail.com';
+    const login = (panel, address, password) => ctx.post('/api/' + panel + '/auth', {data:{email:address,password}});
+    assert.equal((await login('admin', email, 'fixture-kitchen-password')).status(), 401);
+    assert.equal((await login('kitchen', email, 'fixture-staff-password')).status(), 401);
+    assert.equal((await login('admin', 'sonmarinventure@gmail.com', 'fixture-kitchen-password')).status(), 401);
+    assert.ok((await login('kitchen', email, 'fixture-kitchen-password')).ok());
+    assert.equal((await ctx.get('/api/orders?all=true')).status(), 401);
+    assert.ok((await login('admin', 'sonmarinventure@gmail.com', 'fixture-staff-password')).ok());
+    const profile = '/api/auth/profile?panel=kitchen';
+    const saved = await ctx.patch(profile, {data:{name:'Kitchen Team',phone:'9999999980'}});
+    assert.ok(saved.ok());
+    const user = (await (await ctx.get(profile)).json()).user;
+    assert.equal(user.email, email.toLowerCase());
+    assert.equal(user.name, 'Kitchen Team');
+    assert.equal(user.phone, '9999999980');
+    assert.deepEqual(user.roles, ['kitchen']);
+    assert.equal((await (await ctx.get('/api/auth/profile?panel=admin')).json()).user.email, 'sonmarinventure@gmail.com');
+  } finally { await ctx.dispose(); }
+});
+
 test('Owner can sign in on a phone, reopen admin and access audits', async () => {
   const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {

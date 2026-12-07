@@ -2,11 +2,11 @@ import { NextResponse } from 'next/server';
 import { scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { findStaffUserByIdentifier } from '@/lib/staffUsers';
-import { staffRoles } from '@/lib/auditAccess';
+import { NEW_KITCHEN_EMAIL, staffRoles } from '@/lib/auditAccess';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { checkRateLimit, getClientIdentifier } from '@/lib/rateLimit';
 import { addAuditLog } from '@/lib/store';
-import { getTokenFromRequest, verifyToken, signToken } from '@/lib/auth';
+import { getTokenFromRequest, verifyToken, signToken, STAFF_SESSION_VERSION } from '@/lib/auth';
 
 const deriveKey = promisify(scrypt);
 const lifetime = 30 * 24 * 60 * 60;
@@ -25,7 +25,8 @@ export async function staffLogin(request: Request, role: 'admin' | 'kitchen') {
     email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const denied = () => NextResponse.json({error:'Incorrect email or password for this panel.'}, {status:401});
     if (!staffRoles(email).includes(role) || typeof body.password !== 'string' || body.password.length > 256) return denied();
-    const config = await supabaseServer?.from('cafe_settings').select('value').eq('key','staff_password_scrypt').maybeSingle();
+    const credentialKey = email === NEW_KITCHEN_EMAIL ? 'staff_password_scrypt:' + email : 'staff_password_scrypt';
+    const config = await supabaseServer?.from('cafe_settings').select('value').eq('key', credentialKey).maybeSingle();
     const credential = config?.data?.value;
     if (!credential?.salt || !credential?.hash) return NextResponse.json({error:'Staff sign-in is unavailable.'}, {status:503});
     const actual = await deriveKey(body.password, credential.salt, 64) as Buffer;
@@ -34,7 +35,7 @@ export async function staffLogin(request: Request, role: 'admin' | 'kitchen') {
   }
   const user = await findStaffUserByIdentifier(email);
   if (!user) return NextResponse.json({error:'Unknown staff account'}, {status:401});
-  const token = signToken({role, email, name:user.name, staffSession:2, exp:Date.now() + lifetime * 1000});
+  const token = signToken({role, email, name:user.name, staffSession:STAFF_SESSION_VERSION, exp:Date.now() + lifetime * 1000});
   if (body.action !== 'renew') {
     await addAuditLog({actor:role, action:role === 'admin' ? 'AUTH_ADMIN_SUCCESS' : 'AUTH_KITCHEN_SUCCESS', details:`Staff sign-in: ${email}`});
   }

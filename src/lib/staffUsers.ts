@@ -1,9 +1,14 @@
-import { staffRoles } from './auditAccess';
+import { NEW_KITCHEN_EMAIL, staffRoles } from './auditAccess';
 import { StaffUser } from './types';
 import { supabaseServer, isSupabaseConfigured, assertStorageConfigured } from './supabaseServer';
 
 // ── CLEAN BASELINE AUTHORIZED USERS ──
 export const INITIAL_STAFF_USERS: StaffUser[] = [
+  {
+    id: 'user_primerolexyt704', email: NEW_KITCHEN_EMAIL, phone: '',
+    name: 'Kitchen Staff', roles: ['kitchen'], badge: 'Kitchen Staff',
+    avatarInitials: 'KS', avatarColor: '#15803D', masterPin: '', hasCustomPin: false,
+  },
   {
     id: 'user_tanisha',
     email: 'tanishaseal20@gmail.com',

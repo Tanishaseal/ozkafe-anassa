@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import { staffRoles } from './auditAccess';
 
+export const STAFF_SESSION_VERSION = 3;
+
 function sessionSecret(): string {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
   if (process.env.NODE_ENV === 'production' || process.env.VERCEL) throw new Error('SESSION_SECRET must be configured in production');
@@ -62,7 +64,7 @@ export function verifyToken(token: string): TokenPayload | null {
       return null;
     }
 
-    if (payload.role !== 'table' && (payload.staffSession !== 2 || !staffRoles(payload.email).includes(payload.role))) return null;
+    if (payload.role !== 'table' && (payload.staffSession !== STAFF_SESSION_VERSION || !staffRoles(payload.email).includes(payload.role))) return null;
     return payload;
   } catch {
     return null;

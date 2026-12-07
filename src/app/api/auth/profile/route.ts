@@ -2,18 +2,19 @@ import { NextResponse } from 'next/server';
 import { verifyToken, getTokenFromRequest } from '@/lib/auth';
 import { getStaffUsers, updateStaffProfile } from '@/lib/staffUsers';
 
-export async function GET(request: Request) {
-  // Check either admin or kitchen token
-  const adminToken = getTokenFromRequest(request, 'oz_admin_token');
-  const kitchenToken = getTokenFromRequest(request, 'oz_kitchen_token');
-
-  const token = adminToken || kitchenToken;
-  if (!token) {
-    return NextResponse.json({ authenticated: false }, { status: 401 });
+function profileIdentity(request: Request) {
+  const panel = new URL(request.url).searchParams.get('panel');
+  for (const role of ['admin', 'kitchen'] as const) {
+    if (panel && panel !== role) continue;
+    const identity = verifyToken(getTokenFromRequest(request, 'oz_' + role + '_token') || '');
+    if (identity?.role === role && identity.email) return identity;
   }
+  return null;
+}
 
-  const payload = verifyToken(token);
-  if (!payload || !payload.email || !['admin', 'kitchen'].includes(payload.role)) {
+export async function GET(request: Request) {
+  const payload = profileIdentity(request);
+  if (!payload) {
     return NextResponse.json({ authenticated: false }, { status: 401 });
   }
 
@@ -42,16 +43,8 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const adminToken = getTokenFromRequest(request, 'oz_admin_token');
-  const kitchenToken = getTokenFromRequest(request, 'oz_kitchen_token');
-
-  const token = adminToken || kitchenToken;
-  if (!token) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const payload = verifyToken(token);
-  if (!payload || !payload.email || !['admin', 'kitchen'].includes(payload.role)) {
+  const payload = profileIdentity(request);
+  if (!payload) {
     return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
   }
 
