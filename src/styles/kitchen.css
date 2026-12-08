@@ -679,7 +679,9 @@
 .kds-section-view {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  scrollbar-color: #806852 #f0eae3;
   padding: 20px 24px;
   display: flex;
   flex-direction: column;
@@ -897,6 +899,7 @@
   border: 1px solid #E5DFD7;
   border-radius: 14px;
   overflow-x: auto;
+  scrollbar-color: #806852 #f0eae3;
   box-shadow: 0 2px 8px rgba(30, 20, 15, 0.03);
 }
 

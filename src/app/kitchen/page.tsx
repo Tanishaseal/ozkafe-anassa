@@ -9,6 +9,7 @@ import Image from 'next/image';
 import { Order, StaffUser, MenuItem } from '@/lib/types';
 import StaffAuthModal from '@/components/StaffAuthModal';
 import { useStaffActivity } from '@/lib/useStaffActivity';
+import BillDateTime from '@/components/BillDateTime';
 import AccountPanel from '@/components/AccountPanel';
 import SearchableDishPicker from '@/components/SearchableDishPicker';
 import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/clientLog';
@@ -1433,15 +1434,7 @@ export default function KitchenDashboard() {
                     Set to Now
                   </button>
                 </div>
-                <input
-                  type="datetime-local"
-                    max={getNowLocalDateTimeString()}
-                  value={customBillDateTime}
-                  onChange={(e) => setCustomBillDateTime(e.target.value)}
-                  required
-                  className="kds-search-input"
-                  style={{ width: '100%', fontWeight: 700, fontSize: 13 }}
-                />
+                <BillDateTime value={customBillDateTime} onChange={setCustomBillDateTime} max={getNowLocalDateTimeString()} className="kds-search-input" />
                 <div style={{ fontSize: 11, color: '#78716C', marginTop: 4 }}>
                   Timestamp this bill for today, or backdate to any previous day/time.
                 </div>

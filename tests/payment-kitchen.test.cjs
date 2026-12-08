@@ -34,6 +34,19 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     if (cash) {
       await kitchen.locator('.kds-custom-bill-btn').click();
       const bill = kitchen.getByRole('dialog', {name: /Add Custom Bill/});
+      const changeTime = bill.getByRole('button', {name: 'Change order date and time'});
+      const previousTime = await changeTime.innerText();
+      const editor = kitchen.getByRole('dialog', {name: 'Order date and time', exact:true});
+      await changeTime.click();
+      await editor.getByLabel('Hour (24h)').selectOption('11');
+      await editor.getByRole('button', {name:'Cancel'}).click();
+      await expect(changeTime).toHaveText(previousTime);
+      await changeTime.click();
+      await editor.getByLabel('Date', {exact:true}).fill('2025-12-05');
+      await editor.getByLabel('Hour (24h)').selectOption('12');
+      await editor.getByLabel('Minute').selectOption('09');
+      await editor.getByRole('button', {name:'OK', exact:true}).click();
+      await expect(changeTime).toContainText('12:09');
       await bill.getByRole('button', {name: /Add Another Dish/}).click();
       await bill.getByLabel('Payment received').check();
       for (const [width,height] of [[320,568],[844,390],[768,1024],[1440,900]]) {

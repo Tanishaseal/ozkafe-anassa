@@ -1797,3 +1797,30 @@ body:has(.christmas-poster[open]) { overflow: hidden; }
   font: 30px/1 system-ui, sans-serif;
   box-shadow: 0 1px 6px #0005;
 }
+.bill-date-dialog {
+  margin: auto;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  padding: 20px;
+  border: 1px solid #d6cdc3;
+  border-radius: 14px;
+  background: white;
+  color: #30271f;
+}
+.bill-date-dialog::backdrop { background: rgb(28 22 18 / 50%); }
+.bill-date-dialog h3 { margin: 0 0 16px; }
+.bill-date-dialog label { display: grid; gap: 4px; font-size: 13px; }
+.bill-date-dialog input, .bill-date-dialog select, .bill-time-actions button {
+  min-width: 0;
+  min-height: 42px;
+  border: 1px solid #cfc4b9;
+  border-radius: 7px;
+  background: white;
+  color: inherit;
+  padding: 5px 10px;
+  font: inherit;
+}
+.bill-time-fields, .bill-time-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+.bill-time-actions button:last-child { background: #58402d; color: white; }
+.bill-time-actions button:disabled { opacity: .55; }

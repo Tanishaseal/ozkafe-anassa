@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { MenuItem, Category, Order, CafeSettings, AuditLog, StaffShift, StaffUser } from '@/lib/types';
 import StaffAuthModal from '@/components/StaffAuthModal';
 import { useStaffActivity } from '@/lib/useStaffActivity';
+import BillDateTime from '@/components/BillDateTime';
 import AccountPanel from '@/components/AccountPanel';
 import SearchableDishPicker from '@/components/SearchableDishPicker';
 import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/clientLog';
@@ -3366,15 +3367,7 @@ export default function AdminPage() {
                       Set to Current (Now)
                     </button>
                   </div>
-                  <input
-                    type="datetime-local"
-                    max={getNowLocalDateTimeString()}
-                    value={manualDateTime}
-                    onChange={(e) => setManualDateTime(e.target.value)}
-                    required
-                    className="admin-form-input"
-                    style={{ fontWeight: 600, fontSize: 13.5 }}
-                  />
+                  <BillDateTime value={manualDateTime} onChange={setManualDateTime} max={getNowLocalDateTimeString()} className="admin-form-input" />
                   <div style={{ fontSize: 11, color: 'var(--adm-text-muted)', marginTop: 4 }}>
                     Orders can be timestamped for now or a previous date and time. Future dates are not allowed.
                   </div>
@@ -3857,14 +3850,7 @@ export default function AdminPage() {
                 {/* 3. Date & Time */}
                 <div className="admin-form-group">
                   <label className="admin-form-label">Order Date & Time</label>
-                  <input
-                    type="datetime-local"
-                    value={editDateTime}
-                    onChange={(e) => setEditDateTime(e.target.value)}
-                    required
-                    className="admin-form-input"
-                    style={{ fontWeight: 600 }}
-                  />
+                  <BillDateTime value={editDateTime} onChange={setEditDateTime} className="admin-form-input" />
                 </div>
 
                 {/* 4. Editable Ordered Items List */}
