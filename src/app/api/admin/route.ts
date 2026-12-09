@@ -16,6 +16,7 @@ import {
   getStaffSchedule, 
   updateStaffStatus,
   createOrder,
+  RestrictedOrderEdit,
   updateOrderDetails
 } from '@/lib/store';
 import { floorSession, verifyAuthHeaderOrCookie } from '@/lib/auth';
@@ -209,13 +210,14 @@ async function handlePOST(request: Request) {
       if (!orderId || !updates) {
         return NextResponse.json({ error: 'Order ID and updates are required' }, { status: 400 });
       }
-      const updated = await updateOrderDetails(orderId, updates);
+      const updated = await updateOrderDetails(orderId, updates, 'admin', undefined, Boolean(floor));
       if (!updated) return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       return NextResponse.json({ success: true, order: updated });
     }
 
     return NextResponse.json({ error: `Unknown action: ${action}` }, { status: 400 });
   } catch (error) {
+    if (error instanceof RestrictedOrderEdit) return NextResponse.json({ error: error.message }, { status: 403 });
     if (error instanceof RangeError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('API POST /api/admin error:', error);
     return NextResponse.json({ error: 'Failed to process admin action' }, { status: 500 });

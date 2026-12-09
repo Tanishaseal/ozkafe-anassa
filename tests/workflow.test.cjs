@@ -37,6 +37,49 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     const payload = { tableNumber: 'Takeaway', sessionId: session.sessionId, customerName: 'API Test', customerPhone: '9999999999', customerFlat: '14B',
       items: [{ id: 'hc-1', quantity: 1, price: 1 }], idempotencyKey: key };
     const created = await json(await guest.post('/api/orders', { data: payload }));
+    const id = created.order.id;
+    for (const email of ['mamonix109@gmail.com', 'primerolexyt704@gmail.com']) {
+      const staff = await request.newContext({baseURL});
+      try {
+        await json(await staff.post('/api/admin/auth', {data:{email,password:'fixture-kitchen-password'}}));
+        if (email === 'mamonix109@gmail.com') {
+          const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+          try {
+            const page = await browser.newPage({baseURL, storageState:await staff.storageState()});
+            const notices = [];
+            page.on('dialog', async dialog => {
+              notices.push(dialog.message());
+              await dialog.dismiss();
+            });
+            await page.goto('/admin');
+            await page.getByTitle('Live Orders & Kanban').click();
+            const row = page.locator('tr').filter({hasText:created.order.orderNumber}).first();
+            await row.getByTitle('Delete Order by Admin').click();
+            await row.getByTitle('Edit Order and Receipt').click();
+            await page.getByTitle('Remove item',{exact:true}).first().click();
+            await expect(page.getByTitle('Decrease quantity',{exact:true}).first()).toBeDisabled();
+            assert.deepEqual(notices, ['Only owners can delete orders.', 'Only owners can remove ordered items.']);
+          } finally { await browser.close(); }
+        }
+        for (const suffix of ['', '&permanent=true']) {
+          assert.equal((await staff.delete('/api/orders?id=' + id + suffix)).status(), 403);
+        }
+        assert.equal((await staff.post('/api/admin?action=delete_order',{data:{orderId:id}})).status(),403);
+        assert.equal((await staff.delete('/api/admin?id=' + id)).status(),401);
+        for (const updates of [{isDeleted:true}, {status:'cancelled'}, {items:[]}, {items:null},
+          {items:[{...created.order.items[0],id:'replacement'}]}, {items:[{...created.order.items[0],quantity:0}]}]) {
+          assert.equal((await staff.post('/api/admin?action=edit_order',{data:{orderId:id,updates}})).status(),403);
+          assert.equal((await staff.patch('/api/orders',{data:{id,action:'edit_receipt',updates}})).status(),403);
+        }
+        await staff.delete('/api/admin/auth');
+        await json(await staff.post('/api/kitchen/auth',{data:{email,password:'fixture-kitchen-password'}}));
+        assert.equal((await staff.patch('/api/orders',{data:{id,status:'cancelled'}})).status(),403);
+        assert.equal((await staff.patch('/api/orders',{data:{id,action:'edit_receipt',updates:{items:[]}}})).status(),403);
+      } finally { await staff.dispose(); }
+    }
+    const unchanged = await json(await guest.get('/api/orders?id=' + id));
+    assert.deepEqual(unchanged.items, created.order.items);
+    assert.equal(unchanged.status, created.order.status);
     const staffOrder = (await json(await guest.post('/api/orders', { data: { ...payload, items: [{ id: 'staff-black-tea', quantity: 1 }], idempotencyKey: crypto.randomUUID() } }))).order;
     assert.equal(staffOrder.items[0].name, 'Black Tea'); assert.equal(staffOrder.subtotal, 4.75);
     assert.equal(staffOrder.total, 4.48);

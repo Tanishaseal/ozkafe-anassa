@@ -945,8 +945,7 @@ export default function AdminPage() {
     setEditDateTime(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`);
     
     setEditItems(ord.items.map(it => ({
-      id: it.id,
-      name: it.name,
+      ...it,
       price: Number(it.price) || 0,
       quantity: Number(it.quantity) || 1,
       selectedSize: it.selectedSize || 'Regular',
@@ -973,6 +972,7 @@ export default function AdminPage() {
   };
 
   const handleRemoveDishFromEditReceipt = (index: number) => {
+    if (!owner && index < (editingReceiptOrder?.items.length ?? 0)) return window.alert('Only owners can remove ordered items.');
     setEditItems((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -1092,6 +1092,7 @@ export default function AdminPage() {
   };
 
   const handleDeleteOrder = async (ord: Order) => {
+    if (!owner) return window.alert('Only owners can delete orders.');
     if (deletingOrderIdsRef.current.has(ord.id)) return;
     if (!confirm('Delete order "' + ord.orderNumber + '" (₹' + ord.total + ')? This removes it from the admin ledger and kitchen queue and notifies the customer that it was cancelled.')) return;
     deletingOrderIdsRef.current.add(ord.id);
@@ -3900,6 +3901,7 @@ export default function AdminPage() {
                           <input
                             type="text"
                             value={item.name}
+                            readOnly={!owner && idx < editingReceiptOrder.items.length}
                             onChange={(e) => {
                               const updated = [...editItems];
                               updated[idx].name = e.target.value;
@@ -3913,7 +3915,7 @@ export default function AdminPage() {
                             onClick={() => handleRemoveDishFromEditReceipt(idx)}
                             title="Remove item"
                             className="receipt-item-del-btn"
-                           aria-label="Close">
+                           aria-label="Remove item">
                             <Icon name="close" />
                           </button>
                         </div>
@@ -3925,6 +3927,7 @@ export default function AdminPage() {
                               onClick={() => handleUpdateItemQty(idx, -1)}
                               className="receipt-item-stepper-btn"
                               title="Decrease quantity"
+                              disabled={!owner && item.quantity <= (editingReceiptOrder.items[idx]?.quantity ?? 1)}
                             >
                               -
                             </button>

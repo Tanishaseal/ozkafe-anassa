@@ -985,10 +985,25 @@ function orderInstructionsWithMetadata(order: Order): string {
   return offerNotes(markers.filter(Boolean).join(' '), order.christmasOffer ? order.discountPercent : undefined);
 }
 
-export async function updateOrderDetails(orderId: string, updates: Partial<Order>, actor: 'admin' | 'kitchen' = 'admin', staffName?: string): Promise<Order | null> {
+export class RestrictedOrderEdit extends Error {}
+
+export async function updateOrderDetails(orderId: string, updates: Partial<Order>, actor: 'admin' | 'kitchen' = 'admin', staffName?: string, protectItems = false): Promise<Order | null> {
   assertStorageConfigured();
   const current = await getOrderById(orderId);
   if (!current) return null;
+  if (protectItems) {
+    // Existing lines must stay in place. Staff may append dishes and increase quantities.
+    const items = updates.items;
+    if (['isDeleted', 'deletedAt', 'deletedBy', 'status', 'printedAt', 'printedBy'].some(key => key in updates) ||
+        ('items' in updates && (!Array.isArray(items) || current.items.some((line, index) => {
+          const next = items[index];
+          return !next || next.id !== line.id || next.name !== line.name ||
+            (next.selectedSize || 'Regular') !== (line.selectedSize || 'Regular') ||
+            !Number.isInteger(next.quantity) || next.quantity < line.quantity;
+        })))) {
+      throw new RestrictedOrderEdit('Only owners can remove orders or ordered items.');
+    }
+  }
   const columns: Record<string, string> = { printedAt: 'printed_at', printedBy: 'printed_by', orderNumber: 'order_number', tableNumber: 'table_number', customerName: 'customer_name', customerPhone: 'customer_phone', customerFlat: 'customer_flat', items: 'items', subtotal: 'subtotal', taxAmount: 'tax_amount', total: 'total', discountPercent: 'discount_percent', specialInstructions: 'special_instructions', status: 'status', isPaid: 'is_paid', paidAt: 'paid_at', settledBy: 'settled_by', createdAt: 'created_at', isDeleted: 'is_deleted', deletedBy: 'deleted_by', deletedAt: 'deleted_at' };
   const safeUpdates = Object.fromEntries(Object.entries(updates).filter(([k]) => k in columns)) as Partial<Order>;
   if (safeUpdates.status && !['received', 'preparing', 'ready', 'served', 'cancelled'].includes(safeUpdates.status)) throw new Error('Invalid order status');

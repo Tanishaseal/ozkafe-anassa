@@ -6,7 +6,7 @@ import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
 import { MAX_ITEM_QUANTITY, menuPrice, menuTotals } from '@/lib/pricing';
 import { offerNotes } from '@/lib/offerMetadata';
-import { createOrder, getOrders, getOrderById, updateOrderStatus, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
+import { createOrder, getOrders, getOrderById, updateOrderStatus, RestrictedOrderEdit, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
 import { OrderStatus } from '@/lib/types';
 import { floorSession, verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
@@ -565,7 +565,8 @@ async function handlePATCH(request: Request) {
         id,
         updates,
         'kitchen',
-        staffName || 'Kitchen Staff'
+        staffName || 'Kitchen Staff',
+        !verifyAuthHeaderOrCookie(request, ['admin'])
       );
 
       return NextResponse.json({
@@ -577,6 +578,9 @@ async function handlePATCH(request: Request) {
 
     // ── 3. ADVANCE ORDER STATUS ──
     if (status) {
+      if (status === 'cancelled' && !verifyAuthHeaderOrCookie(request, ['admin'])) {
+        return NextResponse.json({ error: 'Only owners can cancel orders.' }, { status: 403 });
+      }
       const validStatuses: OrderStatus[] = ['received', 'preparing', 'ready', 'served', 'cancelled'];
       if (!validStatuses.includes(status as OrderStatus)) {
         return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
@@ -600,6 +604,7 @@ async function handlePATCH(request: Request) {
 
     return NextResponse.json({ error: 'No valid action or status specified' }, { status: 400 });
   } catch (error) {
+    if (error instanceof RestrictedOrderEdit) return NextResponse.json({ error: error.message }, { status: 403 });
     if (error instanceof RangeError) return NextResponse.json({ error: error.message }, { status: 400 });
     console.error('API PATCH /api/orders error:', error);
     return NextResponse.json({ error: 'Failed to update order' }, { status: 500 });
@@ -609,8 +614,8 @@ async function handlePATCH(request: Request) {
 export const DELETE = auditStaffMutation(handleDELETE);
 async function handleDELETE(request: Request) {
   // Guard: Only admin can delete orders
-  const floor = floorSession(request);
-  if (!floor && !verifyAuthHeaderOrCookie(request, ['admin'])) {
+  if (floorSession(request)) return NextResponse.json({ error: 'Only owners can delete orders.' }, { status: 403 });
+  if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required to delete orders.' }, { status: 401 });
   }
 
@@ -618,7 +623,6 @@ async function handleDELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const permanent = searchParams.get('permanent') === 'true';
-    if (floor && permanent) return NextResponse.json({error:'Owner access required'}, {status:403});
     if (!id) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
     }
