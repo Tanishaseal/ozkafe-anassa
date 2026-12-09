@@ -57,14 +57,13 @@ async function handlePATCH(request: Request) {
     }
 
     const body = await request.json();
-    const { name, phone, avatarColor, preferences } = body;
+    const { name, phone, preferences } = body;
     if (body.newPin) return NextResponse.json({error:'PIN sign-in has been retired.'}, {status:400});
 
     // Update profile
     const updated = await updateStaffProfile(user.id, {
       name,
       phone,
-      avatarColor,
       preferences,
     });
 

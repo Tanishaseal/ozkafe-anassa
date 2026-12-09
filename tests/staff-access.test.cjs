@@ -67,6 +67,28 @@ test('Dedicated kitchen account edits its own profile and uses only its own pass
   } finally { await ctx.dispose(); }
 });
 
+test('Staff see Audit Logs on mobile but cannot open or download records', async () => {
+  const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try {
+    const page = await browser.newPage({baseURL, viewport:{width:375,height:667}});
+    const login = await page.request.post('/api/admin/auth',{data:{email:'mamonix109@gmail.com',password:'fixture-kitchen-password'}});
+    assert.ok(login.ok());
+    await page.goto('/admin');
+    await page.getByTitle('Open Navigation').click();
+    const dialog = page.waitForEvent('dialog').then(async d => {
+      const message = d.message();
+      await d.dismiss();
+      return message;
+    });
+    await page.getByRole('button',{name:'Audit Logs',exact:true}).click();
+    assert.match(await dialog,/do not have access/);
+    await expect(page.getByText('Refresh Logs')).toHaveCount(0);
+    for (const suffix of ['', '?export=csv']) {
+      assert.equal((await page.request.get('/api/audit-logs'+suffix)).status(),403);
+    }
+  } finally { await browser.close(); }
+});
+
 test('Owner can sign in on a phone, reopen admin and access audits', async () => {
   const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {
@@ -92,9 +114,16 @@ test('Owner can sign in on a phone, reopen admin and access audits', async () =>
     await page.setViewportSize({width:1440,height:900});
     await page.getByRole('button',{name:'Audit Logs',exact:true}).click();
     await expect(page.getByRole('option',{name:'All Actors'})).toBeAttached();
+    await expect(page.locator('.admin-table tbody tr td:nth-child(4)').first()).toBeVisible();
+    await page.route('**/api/audit-logs*', route => route.fulfill({status:503}), {times:1});
+    await page.getByText('Refresh Logs').click();
+    await expect(page.getByText(/Could not load audit logs/)).toBeVisible();
+    await page.getByText('Refresh Logs',{exact:true}).click();
+    await expect(page.locator('.admin-table tbody tr td:nth-child(4)').first()).toBeVisible();
     await expect(page.getByLabel('Audit verification code')).toHaveCount(0);
     page.on('dialog', d => d.accept());
     await page.getByTitle('Click to view & customize account').click();
+    await expect(page.getByText('Profile Avatar Color')).toHaveCount(0);
     await page.getByRole('button', {name:/Lock Console & Sign Out/}).click();
     await expect(page.getByLabel('Email address')).toHaveValue('');
     await expect(page.getByLabel('Password',{exact:true})).toHaveValue('');

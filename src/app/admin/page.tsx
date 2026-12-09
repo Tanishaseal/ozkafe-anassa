@@ -58,7 +58,7 @@ export default function AdminPage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
-  function openOwnerSection(tab: 'staff' | 'analytics' | 'settings' | 'tables') {
+  function openOwnerSection(tab: 'staff' | 'analytics' | 'settings' | 'tables' | 'logs') {
     if (!owner) {
       window.alert('You do not have access to this section. Only owners can open it.');
       return;
@@ -150,7 +150,8 @@ export default function AdminPage() {
   // ── RATE LIMITING & ANTI-SPAM STATES ──
   const isFetchingAdminRef = useRef(false);
   const sessionGeneration = useRef(0);
-  const isFetchingLogsRef = useRef(false);
+  const [auditRefresh, setAuditRefresh] = useState(0);
+  const [auditStatus, setAuditStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const isFetchingTablesRef = useRef(false);
   const sseDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [isManualRefreshingAdmin, setIsManualRefreshingAdmin] = useState(false);
@@ -317,22 +318,26 @@ export default function AdminPage() {
   }, [owner]);
 
 
-  const fetchAuditLogs = async () => {
-    if (isFetchingLogsRef.current) return;
-    isFetchingLogsRef.current = true;
-    try {
-      const res = await fetch('/api/audit-logs', { headers: getAdminAuthHeaders() });
-      if (!res.ok) { setAuditLogs([]); return; }
-      if (res.ok) {
+  useEffect(() => {
+    if (!isAuthenticated || !owner || activeTab !== 'logs') return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setAuditStatus('loading');
+    const query = auditActorFilter === 'all' ? '' : '?actor=' + encodeURIComponent(auditActorFilter);
+    fetch('/api/audit-logs' + query, { headers: getAdminAuthHeaders(), cache: 'no-store', signal })
+      .then(async res => {
+        if (!res.ok) throw new Error('Audit request failed');
         const data = await res.json();
-        if (data.logs) setAuditLogs(data.logs);
-      }
-    } catch (err) {
-      console.warn('Failed to fetch audit logs:', err);
-    } finally {
-      isFetchingLogsRef.current = false;
-    }
-  };
+        if (!Array.isArray(data.logs)) throw new Error('Invalid audit response');
+        if (signal.aborted) return;
+        setAuditLogs(data.logs);
+        setAuditStatus('ready');
+      })
+      .catch(() => {
+        if (!signal.aborted) setAuditStatus('error');
+      });
+    return () => controller.abort();
+  }, [activeTab, auditActorFilter, auditRefresh, isAuthenticated, owner]);
 
   const fetchTables = async () => {
     if (isFetchingTablesRef.current) return;
@@ -389,7 +394,6 @@ export default function AdminPage() {
   }, [fetchAdminData, isAuthenticated, currentUser?.email]);
 
   useEffect(() => {
-    if (activeTab === 'logs') fetchAuditLogs();
     if (activeTab === 'tables') fetchTables();
   }, [activeTab]);
 
@@ -1669,9 +1673,8 @@ export default function AdminPage() {
           </button>
 
           {/* 9. Security Audit Logs */}
-          {isAuditOwner(currentUser?.email) && (
           <button
-            onClick={() => { setActiveTab('logs'); setIsMobileSidebarOpen(false); }}
+            onClick={() => openOwnerSection('logs')}
             className={`admin-nav-item ${activeTab === 'logs' ? 'active' : ''}`}
             title="Security Audit Trail"
           >
@@ -1682,7 +1685,6 @@ export default function AdminPage() {
             </div>
             <span className="admin-nav-label">Audit Logs</span>
           </button>
-          )}
         </nav>
 
         {/* Sidebar Footer */}
@@ -3094,7 +3096,7 @@ export default function AdminPage() {
                     </select>
                   </div>
 
-                  <button onClick={fetchAuditLogs} className="admin-alert-action-btn">
+                  <button onClick={() => setAuditRefresh(value => value + 1)} className="admin-alert-action-btn">
                     <Icon name="refresh" /> Refresh Logs
                   </button>
                 </div>
@@ -3111,10 +3113,13 @@ export default function AdminPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {auditLogs
-                        .filter((log) => auditActorFilter === 'all' || log.actor === auditActorFilter)
-                        .slice(0, 50)
-                        .map((log) => (
+                      {auditStatus !== 'ready' || !auditLogs.length ? (
+                        <tr><td colSpan={5} role="status">
+                          {auditStatus === 'loading' ? 'Loading audit logs…'
+                            : auditStatus === 'error' ? 'Could not load audit logs. Select Refresh Logs to retry.'
+                            : 'No audit records match this filter.'}
+                        </td></tr>
+                      ) : auditLogs.map((log) => (
                           <tr key={log.id}>
                             <td style={{ fontSize: 12 }}>{new Date(log.timestamp).toLocaleString()}</td>
                             <td>

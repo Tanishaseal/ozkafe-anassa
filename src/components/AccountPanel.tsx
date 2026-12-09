@@ -27,7 +27,6 @@ export default function AccountPanel({
   // Edit Profile States
   const [nameInput, setNameInput] = useState(user?.name || '');
   const [phoneInput, setPhoneInput] = useState(user?.phone || '');
-  const [avatarColorInput, setAvatarColorInput] = useState(user?.avatarColor || '#5C381E');
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState('');
@@ -37,7 +36,6 @@ export default function AccountPanel({
     if (user) {
       setNameInput(user.name || '');
       setPhoneInput(user.phone || '');
-      setAvatarColorInput(user.avatarColor || '#5C381E');
     }
   }, [user]);
 
@@ -69,7 +67,6 @@ export default function AccountPanel({
       ...user,
       name: nameInput.trim(),
       phone: phoneInput.trim(),
-      avatarColor: avatarColorInput,
     };
 
     // ── STEP 1: OPTIMISTIC UI UPDATE ──
@@ -84,7 +81,6 @@ export default function AccountPanel({
     const payload = {
       name: nameInput.trim(),
       phone: phoneInput.trim(),
-      avatarColor: avatarColorInput,
     };
 
     try {
@@ -332,36 +328,9 @@ export default function AccountPanel({
 
             <div>
               <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 6 }}>
-                Profile Avatar Color
-              </label>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                {['#5C381E', '#15803D', '#1E3A8A', '#991B1B', '#B45309', '#6B21A8'].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setAvatarColorInput(c)}
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: '50%',
-                      background: c,
-                      border: avatarColorInput === c ? '3px solid #1A1410' : '2px solid transparent',
-                      boxShadow: avatarColorInput === c ? '0 0 0 2px #FFF inset' : 'none',
-                      cursor: 'pointer',
-                      transition: 'transform 0.15s ease',
-                      transform: avatarColorInput === c ? 'scale(1.15)' : 'scale(1)',
-                    }}
-                    title={`Select avatar color ${c}`}
-                  />
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 6 }}>
                 Access Permissions
               </label>
-              <div style={{fontSize:12,padding:12}}><Icon name="shield" /> Admin and Kitchen access. Audit logs require owner email verification.</div>
+              <div style={{fontSize:12,padding:12}}><Icon name="shield" /> Admin and Kitchen access. Only owners can view audit logs.</div>
             </div>
 
             {profileError && (
