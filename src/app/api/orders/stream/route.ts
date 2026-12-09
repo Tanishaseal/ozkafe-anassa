@@ -1,12 +1,12 @@
 import { subscribeToOrders } from '@/lib/store';
 import { supabaseServer } from '@/lib/supabaseServer';
-import { verifyAuthHeaderOrCookie } from '@/lib/auth';
+import { floorSession, verifyAuthHeaderOrCookie } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
 export async function GET(request: Request) {
-  if (!verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) return Response.json({ error: 'Unauthorized' }, { status: 401 });
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream({

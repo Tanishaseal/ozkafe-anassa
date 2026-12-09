@@ -23,6 +23,7 @@ export default function StaffAuthModal({
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -35,6 +36,7 @@ export default function StaffAuthModal({
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    setShowPassword(false);
     setError('');
     setLoading(true);
     try {
@@ -177,8 +179,9 @@ export default function StaffAuthModal({
               <label style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'var(--adm-text-muted, #73675C)', display: 'block', marginBottom: 5 }}>
                 Password
               </label>
+              <div style={{ position: 'relative' }}>
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 autoComplete="off"
                 aria-label="Password"
                 required
@@ -190,13 +193,24 @@ export default function StaffAuthModal({
                   width: '100%',
                   height: 46,
                   textAlign: 'center',
-                  fontSize: 20,
-                  letterSpacing: 8,
+                  padding: '0 44px',
+                  fontSize: showPassword ? 16 : 20,
+                  letterSpacing: showPassword ? 1 : 5,
                   borderRadius: 10,
                   border: '1px solid var(--adm-border, #E5DFD7)',
                   background: 'var(--adm-input-bg, #FAF9F6)',
                 }}
               />
+              <button type="button" aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword(value => !value)}
+                style={{ position:'absolute', right:1, top:1, width:44, height:44, display:'grid', placeItems:'center', border:0, background:'transparent', color:'#625449', cursor:'pointer' }}>
+                <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <path d="M2 12Q12 -3 22 12Q12 27 2 12Z" />
+                  <circle cx="12" cy="12" r="3" />
+                  {showPassword && <path d="M3 3L21 21" />}
+                </svg>
+              </button>
+              </div>
             </div>
 
             <button

@@ -20,7 +20,8 @@ test('Each panel enforces its email allowlist and password', async () => {
         assert.equal(login.ok(), allowed, email + ' ' + role);
         assert.equal((await ctx.get(path)).ok(), allowed);
         assert.equal((await ctx.get('/api/audit-logs?export=csv')).ok(), allowed && role === 'admin' && !floorStaff);
-        assert.equal((await ctx.get('/api/orders?all=true')).ok(), allowed && role === 'admin');
+        assert.equal((await ctx.get('/api/orders?all=true')).ok(), allowed && role === 'admin' && !floorStaff);
+        assert.equal((await ctx.get('/api/orders?status=active')).ok(), allowed);
         assert.equal((await ctx.post(path,{data:{action:'renew'}})).ok(),allowed);
         if (allowed) {
           const cookie = (await ctx.storageState()).cookies.find(c => c.name === 'oz_' + role + '_token');
@@ -79,7 +80,11 @@ test('Owner can sign in on a phone, reopen admin and access audits', async () =>
     await page.goto('/admin');
     await expect(page.getByLabel('Email address')).toHaveValue('');
     await page.getByLabel('Email address').fill('sonmarinventure@gmail.com');
-    await page.getByLabel('Password').fill('fixture-staff-password');
+    await page.getByLabel('Password',{exact:true}).fill('fixture-staff-password');
+    await page.getByRole('button',{name:'Show password'}).click();
+    await expect(page.getByLabel('Password',{exact:true})).toHaveAttribute('type','text');
+    await page.getByRole('button',{name:'Hide password'}).click();
+    await expect(page.getByLabel('Password',{exact:true})).toHaveAttribute('type','password');
     await page.getByRole('button',{name:/sign in|unlock/i}).click();
     await expect(page.locator('.admin-layout')).toBeVisible();
     await page.reload();
@@ -92,7 +97,7 @@ test('Owner can sign in on a phone, reopen admin and access audits', async () =>
     await page.getByTitle('Click to view & customize account').click();
     await page.getByRole('button', {name:/Lock Console & Sign Out/}).click();
     await expect(page.getByLabel('Email address')).toHaveValue('');
-    await expect(page.getByLabel('Password')).toHaveValue('');
+    await expect(page.getByLabel('Password',{exact:true})).toHaveValue('');
     await expect(page.getByText(/Security Guard · 100% Pure Veg/)).toHaveCount(0);
     assert.equal(await page.evaluate(() => localStorage.getItem('oz_last_id_admin')), null);
   } finally { await browser.close(); }

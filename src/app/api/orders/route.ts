@@ -44,7 +44,7 @@ export async function GET(request: Request) {
 
     // 1. Admin order ledger query: MUST have admin auth
     if (all === 'true') {
-      if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['admin'])) {
+      if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
         return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
       }
       const orders = await getOrderLedger();
@@ -62,7 +62,7 @@ export async function GET(request: Request) {
 
     // 3. Kitchen Display query (Active orders): MUST have kitchen or admin auth
     if (status === 'active') {
-      if (!verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) {
+      if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) {
         return NextResponse.json({ error: 'Unauthorized. Kitchen staff access required.' }, { status: 401 });
       }
       const activeOrders = await getOrders({ status: 'active' });

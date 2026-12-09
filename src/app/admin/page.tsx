@@ -149,6 +149,7 @@ export default function AdminPage() {
 
   // ── RATE LIMITING & ANTI-SPAM STATES ──
   const isFetchingAdminRef = useRef(false);
+  const sessionGeneration = useRef(0);
   const isFetchingLogsRef = useRef(false);
   const isFetchingTablesRef = useRef(false);
   const sseDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
@@ -260,6 +261,7 @@ export default function AdminPage() {
   const fetchAdminData = useCallback(async (isManual = false) => {
     if (isFetchingAdminRef.current) return;
     isFetchingAdminRef.current = true;
+    const generation = sessionGeneration.current;
     if (isManual) {
       setIsManualRefreshingAdmin(true);
       setAdminRefreshSuccess(false);
@@ -268,17 +270,18 @@ export default function AdminPage() {
       const [adminRes, menuRes, ordersRes] = await Promise.all([
         fetch('/api/admin', { headers: getAdminAuthHeaders() }),
         fetch('/api/menu', { headers: getAdminAuthHeaders() }),
-        fetch('/api/orders?all=true', { headers: getAdminAuthHeaders() }),
+        fetch(owner ? '/api/orders?all=true' : '/api/orders?status=active', { headers: getAdminAuthHeaders() }),
       ]);
 
+      if (generation !== sessionGeneration.current) return;
       if (adminRes.status === 401) {
         setIsAuthenticated(false);
         return;
       }
 
       if (adminRes.ok) {
-        setIsAuthenticated(true);
         const adminData = await adminRes.json();
+        if (generation !== sessionGeneration.current) return;
         if (adminData.stats) setStats(adminData.stats);
         if (adminData.settings) setSettings(prev => ({...prev,...adminData.settings}));
         if (adminData.staff) setStaff(adminData.staff);
@@ -293,6 +296,7 @@ export default function AdminPage() {
 
       if (ordersRes.ok) {
         const ordersData = await ordersRes.json();
+        if (generation !== sessionGeneration.current) return;
         if (Array.isArray(ordersData)) {
           setOrders(ordersData.filter((order: Order) => !order.isDeleted && !deletedOrderIdsRef.current.has(order.id)));
         }
@@ -310,7 +314,7 @@ export default function AdminPage() {
         setIsManualRefreshingAdmin(false);
       }
     }
-  }, []);
+  }, [owner]);
 
 
   const fetchAuditLogs = async () => {
@@ -347,6 +351,7 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
+    if (!isAuthenticated || !currentUser?.email) return;
     fetchAdminData();
 
     // 1. Server-Sent Events (SSE) Stream for real-time live sync between Admin and Kitchen
@@ -381,7 +386,7 @@ export default function AdminPage() {
       if (sseDebounceTimerRef.current) clearTimeout(sseDebounceTimerRef.current);
       if (eventSource) eventSource.close();
     };
-  }, [fetchAdminData]);
+  }, [fetchAdminData, isAuthenticated, currentUser?.email]);
 
   useEffect(() => {
     if (activeTab === 'logs') fetchAuditLogs();
@@ -417,6 +422,12 @@ export default function AdminPage() {
     } finally {
       setIsAuthenticated(false);
       setCurrentUser(null);
+      sessionGeneration.current++;
+      setOrders([]);
+      setSelectedReceiptOrder(null);
+      setEditingReceiptOrder(null);
+      setIsWipeModalOpen(false);
+      setWipePinConfirm('');
       setAuditLogs([]);
       setActiveTab('dashboard');
       setIsAccountPanelOpen(false);
@@ -1160,6 +1171,7 @@ export default function AdminPage() {
 
   // ── LIVE LAUNCH DATABASE PURGE (OPTIMISTIC UI + BACKGROUND DB SYNC) ──
   const handlePurgeDatabase = async () => {
+    if (!owner) return;
     if (wipePinConfirm !== (settings.adminPin || '1234')) {
       alert('Incorrect Admin Master PIN. Verification failed.');
       return;
@@ -1259,14 +1271,18 @@ export default function AdminPage() {
   };
 
   // ── CSV EXPORT ──
-  const handleExportCSV = () => {
-    if (orders.length === 0) {
+  const handleExportCSV = async () => {
+    if (!owner) return window.alert('Only owners can export the order ledger.');
+    const result = await fetch('/api/orders?all=true', {headers:getAdminAuthHeaders(), cache:'no-store'}).catch(() => null);
+    if (!result?.ok) return window.alert('Export unavailable. Check your connection and owner sign-in.');
+    const ledger = (await result.json() as Order[]).filter(order => !order.isDeleted);
+    if (ledger.length === 0) {
       alert('No orders in the database to export.');
       return;
     }
 
     const headers = ['Order Number', 'Date', 'Time', 'Table / Mode', 'Customer Name', 'Phone', 'Flat', 'Items', 'Total (INR)', 'Status'];
-    const rows = orders.map((o) => {
+    const rows = ledger.map((o) => {
       const d = new Date(o.createdAt);
       const itemsList = o.items.map((i) => `${i.name} (x${i.quantity})`).join('; ');
       return [
@@ -1477,10 +1493,12 @@ export default function AdminPage() {
         isOpen={!isAuthenticated}
         consoleType="admin"
         onAuthenticated={(user) => {
+          sessionGeneration.current++;
+          setOrders([]);
+          setActiveTab('dashboard');
           setCurrentUser(user);
           setIsAuthenticated(true);
           if (user.preferences?.theme) setTheme(user.preferences.theme);
-          fetchAdminData();
         }}
       />
     );
@@ -2217,7 +2235,7 @@ export default function AdminPage() {
                         <Icon name="download" /> Export CSV
                       </button>
                       <button
-                        onClick={() => setIsWipeModalOpen(true)}
+                        onClick={() => owner ? setIsWipeModalOpen(true) : window.alert('Only owners can clear all data.')}
                         className="admin-wipe-btn"
                         style={{ height: 40, fontSize: 13, padding: '0 12px', justifyContent: 'center' }}
                         title="Clear all test orders and sales history to start afresh"
