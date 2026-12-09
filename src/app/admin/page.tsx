@@ -58,6 +58,15 @@ export default function AdminPage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
+  function openOwnerSection(tab: 'staff' | 'analytics' | 'settings' | 'tables') {
+    if (!owner) {
+      window.alert('You do not have access to this section. Only owners can open it.');
+      return;
+    }
+    setActiveTab(tab);
+    setIsMobileSidebarOpen(false);
+  }
+
   // ── HEADER ACTION DROPDOWNS & MODALS ──
   const [globalSearch, setGlobalSearch] = useState('');
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -1574,10 +1583,9 @@ export default function AdminPage() {
             )}
           </button>
 
-          {owner && <>
           {/* 4. Staff Schedule */}
           <button
-            onClick={() => { setActiveTab('staff'); setIsMobileSidebarOpen(false); }}
+            onClick={() => openOwnerSection('staff')}
             className={`admin-nav-item ${activeTab === 'staff' ? 'active' : ''}`}
             title="Staff Shift Roster"
           >
@@ -1594,7 +1602,7 @@ export default function AdminPage() {
 
           {/* 6. Analytics */}
           <button
-            onClick={() => { setActiveTab('analytics'); setIsMobileSidebarOpen(false); }}
+            onClick={() => openOwnerSection('analytics')}
             className={`admin-nav-item ${activeTab === 'analytics' ? 'active' : ''}`}
             title="Analytics & Financial Ledger"
           >
@@ -1612,7 +1620,7 @@ export default function AdminPage() {
 
           {/* 7. Settings */}
           <button
-            onClick={() => { setActiveTab('settings'); setIsMobileSidebarOpen(false); }}
+            onClick={() => openOwnerSection('settings')}
             className={`admin-nav-item ${activeTab === 'settings' ? 'active' : ''}`}
             title="Store Branding & Rules"
           >
@@ -1627,7 +1635,7 @@ export default function AdminPage() {
 
           {/* 8. Tables & QR */}
           <button
-            onClick={() => { setActiveTab('tables'); setIsMobileSidebarOpen(false); }}
+            onClick={() => openOwnerSection('tables')}
             className={`admin-nav-item ${activeTab === 'tables' ? 'active' : ''}`}
             title="Tables & QR Codes"
           >
@@ -1642,7 +1650,6 @@ export default function AdminPage() {
             <span className="admin-nav-label">Tables & QR</span>
           </button>
 
-          </>}
           {/* 9. Security Audit Logs */}
           {isAuditOwner(currentUser?.email) && (
           <button
