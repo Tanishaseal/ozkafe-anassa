@@ -1,7 +1,8 @@
+import { auditStaffMutation } from '@/lib/staffMutation';
 import { NextResponse } from 'next/server';
 import { isMenuImageUrl } from '@/lib/menuImage';
 import { getCategories, getMenuItems, getAddons, getCafeSettings, addMenuItem, updateMenuItem, deleteMenuItem, toggleItemAvailability } from '@/lib/store';
-import { verifyAuthHeaderOrCookie } from '@/lib/auth';
+import { floorSession, verifyAuthHeaderOrCookie } from '@/lib/auth';
 import { checkRateLimit, getClientIdentifier, rateLimitProfiles } from '@/lib/rateLimit';
 
 export async function GET(request: Request) {
@@ -47,9 +48,10 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = auditStaffMutation(handlePOST);
+async function handlePOST(request: Request) {
   // Guard: Admin auth required
-  if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
+  if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
   }
 
@@ -90,9 +92,10 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PATCH(request: Request) {
+export const PATCH = auditStaffMutation(handlePATCH);
+async function handlePATCH(request: Request) {
   // Guard: Admin auth required
-  if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
+  if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
   }
 
@@ -144,9 +147,10 @@ export async function PATCH(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export const DELETE = auditStaffMutation(handleDELETE);
+async function handleDELETE(request: Request) {
   // Guard: Admin auth required
-  if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
+  if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
   }
 

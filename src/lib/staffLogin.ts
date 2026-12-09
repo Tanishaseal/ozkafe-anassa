@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { findStaffUserByIdentifier } from '@/lib/staffUsers';
-import { NEW_KITCHEN_EMAIL, staffRoles } from '@/lib/auditAccess';
+import { isAuditOwner, staffRoles } from '@/lib/auditAccess';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { checkRateLimit, getClientIdentifier } from '@/lib/rateLimit';
 import { addAuditLog } from '@/lib/store';
@@ -17,15 +17,15 @@ export async function staffLogin(request: Request, role: 'admin' | 'kitchen') {
   let email: string;
   if (body.action === 'renew') {
     const identity = verifyToken(getTokenFromRequest(request, cookieName) || '');
-    if (identity?.role !== role || !identity.email) return NextResponse.json({error:'Session expired'}, {status:401});
+    if (!identity?.email || (identity.role !== role && !(role === 'admin' && identity.role === 'floor'))) return NextResponse.json({error:'Session expired'}, {status:401});
     email = identity.email;
   } else {
     const rate = checkRateLimit(getClientIdentifier(request, 'staff_login'), 20, 60000);
     if (!rate.allowed) return NextResponse.json({error:'Please try again in a minute.'}, {status:429});
     email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const denied = () => NextResponse.json({error:'Incorrect email or password for this panel.'}, {status:401});
-    if (!staffRoles(email).includes(role) || typeof body.password !== 'string' || body.password.length > 256) return denied();
-    const credentialKey = email === NEW_KITCHEN_EMAIL ? 'staff_password_scrypt:' + email : 'staff_password_scrypt';
+    if (!staffRoles(email).length || typeof body.password !== 'string' || body.password.length > 256) return denied();
+    const credentialKey = 'staff_login_v4:' + email;
     const config = await supabaseServer?.from('cafe_settings').select('value').eq('key', credentialKey).maybeSingle();
     const credential = config?.data?.value;
     if (!credential?.salt || !credential?.hash) return NextResponse.json({error:'Staff sign-in is unavailable.'}, {status:503});
@@ -35,11 +35,18 @@ export async function staffLogin(request: Request, role: 'admin' | 'kitchen') {
   }
   const user = await findStaffUserByIdentifier(email);
   if (!user) return NextResponse.json({error:'Unknown staff account'}, {status:401});
-  const token = signToken({role, email, name:user.name, staffSession:STAFF_SESSION_VERSION, exp:Date.now() + lifetime * 1000});
+  const sessionRole = role === 'admin' && !isAuditOwner(email) ? 'floor' : role;
+  const token = signToken({role:sessionRole, email, name:user.name, staffSession:STAFF_SESSION_VERSION, exp:Date.now() + lifetime * 1000});
   if (body.action !== 'renew') {
     await addAuditLog({actor:role, action:role === 'admin' ? 'AUTH_ADMIN_SUCCESS' : 'AUTH_KITCHEN_SUCCESS', details:`Staff sign-in: ${email}`});
   }
   const response = NextResponse.json({success:true, staff:{...user, masterPin:undefined}, token});
+  if (body.action !== 'renew' && !isAuditOwner(email)) {
+    const otherCookie = role === 'kitchen' ? 'oz_admin_token' : 'oz_kitchen_token';
+    const previous = verifyToken(getTokenFromRequest(request, otherCookie) || '');
+    if (previous?.email && previous.email !== email) response.cookies.delete(otherCookie);
+    response.cookies.delete('oz_audit_token');
+  }
   response.cookies.set(cookieName, token, {httpOnly:true, secure:process.env.NODE_ENV === 'production', sameSite:'lax', path:'/', maxAge:lifetime});
   return response;
 }

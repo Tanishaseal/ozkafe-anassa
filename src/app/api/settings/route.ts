@@ -58,7 +58,8 @@ export async function GET(request: Request) {
   }
 }
 
-export async function PATCH(request: Request) {
+export const PATCH = auditStaffMutation(handlePATCH);
+async function handlePATCH(request: Request) {
   if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
   }
@@ -93,3 +94,4 @@ export async function PATCH(request: Request) {
   }
 }
 
+import { auditStaffMutation } from '@/lib/staffMutation';

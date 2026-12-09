@@ -4,6 +4,7 @@ import { Icon, IconText } from '@/components/Icon';
 import React, { useState, useEffect } from 'react';
 import { StaffUser } from '@/lib/types';
 import Link from 'next/link';
+import { isAuditOwner, staffRoles } from '@/lib/auditAccess';
 import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/clientLog';
 
 interface AccountPanelProps {
@@ -51,8 +52,7 @@ export default function AccountPanel({
 
   if (!isOpen || !user) return null;
 
-  // STRICT CHECK: Only Tanisha Seal can be Super Admin with access to both consoles
-  const isSuperAdmin = user.email.toLowerCase().trim() === 'tanishaseal20@gmail.com' && user.roles.includes('admin');
+  const isSuperAdmin = isAuditOwner(user.email);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -224,7 +224,7 @@ export default function AccountPanel({
         </div>
 
         {/* QUICK CONSOLE SWITCHER (FOR MULTI-ROLE / TANISHA SEAL) */}
-        {user.roles.includes('admin') && user.roles.includes('kitchen') && (
+        {staffRoles(user.email).includes('kitchen') && (
           <div
             style={{
               padding: '12px 20px',
@@ -278,7 +278,7 @@ export default function AccountPanel({
                   gap: 5,
                 }}
               >
-                Go to Admin <Icon name="settings" />
+                {isSuperAdmin ? 'Go to Admin' : 'Go to Floor Operations'} <Icon name="settings" />
               </Link>
             )}
           </div>

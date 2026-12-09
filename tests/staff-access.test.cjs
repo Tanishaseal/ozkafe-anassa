@@ -8,17 +8,18 @@ test('Each panel enforces its email allowlist and password', async () => {
   for (const [email, admin, kitchen] of [
     ['tanishaseal20@gmail.com', true, true],
     ['sonmarinventure@gmail.com', true, true],
-    ['mamonix109@gmail.com', false, true],
+    ['mamonix109@gmail.com', true, true],
     ['unknown@example.com', false, false],
   ]) {
     for (const [role, allowed] of [['admin',admin], ['kitchen',kitchen]]) {
       const ctx = await request.newContext({baseURL});
       try {
         const path = '/api/' + role + '/auth';
-        const login = await ctx.post(path,{data:{email,password:'fixture-staff-password'}});
+        const floorStaff = email === 'mamonix109@gmail.com';
+        const login = await ctx.post(path,{data:{email,password:floorStaff ? 'fixture-kitchen-password' : 'fixture-staff-password'}});
         assert.equal(login.ok(), allowed, email + ' ' + role);
         assert.equal((await ctx.get(path)).ok(), allowed);
-        assert.equal((await ctx.get('/api/audit-logs?export=csv')).ok(), allowed && role === 'admin');
+        assert.equal((await ctx.get('/api/audit-logs?export=csv')).ok(), allowed && role === 'admin' && !floorStaff);
         assert.equal((await ctx.get('/api/orders?all=true')).ok(), allowed && role === 'admin');
         assert.equal((await ctx.post(path,{data:{action:'renew'}})).ok(),allowed);
         if (allowed) {
@@ -37,7 +38,15 @@ test('Dedicated kitchen account edits its own profile and uses only its own pass
   try {
     const email = 'Primerolexyt704@gmail.com';
     const login = (panel, address, password) => ctx.post('/api/' + panel + '/auth', {data:{email:address,password}});
-    assert.equal((await login('admin', email, 'fixture-kitchen-password')).status(), 401);
+    assert.ok((await login('admin', email, 'fixture-kitchen-password')).ok());
+    const dashboard = await (await ctx.get('/api/admin')).json();
+    assert.equal(dashboard.success,true);
+    assert.equal(dashboard.stats,undefined);
+    assert.equal(dashboard.settings.adminPin,undefined);
+    assert.equal((await ctx.patch('/api/settings', {data:{}})).ok(), false);
+    assert.equal((await ctx.post('/api/admin?action=update_staff', {data:{}})).status(), 403);
+    assert.equal((await ctx.get('/api/audit-logs')).ok(), false);
+    await ctx.delete('/api/admin/auth');
     assert.equal((await login('kitchen', email, 'fixture-staff-password')).status(), 401);
     assert.equal((await login('admin', 'sonmarinventure@gmail.com', 'fixture-kitchen-password')).status(), 401);
     assert.ok((await login('kitchen', email, 'fixture-kitchen-password')).ok());
@@ -52,6 +61,8 @@ test('Dedicated kitchen account edits its own profile and uses only its own pass
     assert.equal(user.phone, '9999999980');
     assert.deepEqual(user.roles, ['kitchen']);
     assert.equal((await (await ctx.get('/api/auth/profile?panel=admin')).json()).user.email, 'sonmarinventure@gmail.com');
+    const audit = await (await ctx.get('/api/audit-logs')).json();
+    assert.ok(audit.logs.some(log => log.action === 'STAFF_ACTIVITY' && log.details.includes(email.toLowerCase()) && log.details.includes('update_staff') && log.details.includes('403')));
   } finally { await ctx.dispose(); }
 });
 

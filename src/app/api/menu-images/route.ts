@@ -1,13 +1,15 @@
+import { auditStaffMutation } from '@/lib/staffMutation';
 import { NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
-import { verifyAuthHeaderOrCookie } from '@/lib/auth';
+import { floorSession, verifyAuthHeaderOrCookie } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { checkRateLimit, getClientIdentifier } from '@/lib/rateLimit';
 
 export const runtime = 'nodejs';
-export async function POST(request: Request) {
-  if (!verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Admin access required' }, { status: 401 });
+export const POST = auditStaffMutation(handlePOST);
+async function handlePOST(request: Request) {
+  if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Staff access required' }, { status: 401 });
   if (!checkRateLimit(getClientIdentifier(request, 'menu_image_upload'), 20, 60000).allowed) return NextResponse.json({ error: 'Please wait before saving another image' }, { status: 429 });
   if (!supabaseServer) return NextResponse.json({ error: 'Image storage is not configured' }, { status: 503 });
   const limit = 3 * 1024 * 1024;

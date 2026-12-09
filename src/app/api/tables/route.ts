@@ -73,7 +73,8 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = auditStaffMutation(handlePOST);
+async function handlePOST(request: Request) {
   // Guard: Admin auth required to configure tables
   if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
@@ -91,3 +92,4 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Failed to configure tables' }, { status: 500 });
   }
 }
+import { auditStaffMutation } from '@/lib/staffMutation';

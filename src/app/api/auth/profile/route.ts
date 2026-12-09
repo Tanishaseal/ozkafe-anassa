@@ -7,7 +7,7 @@ function profileIdentity(request: Request) {
   for (const role of ['admin', 'kitchen'] as const) {
     if (panel && panel !== role) continue;
     const identity = verifyToken(getTokenFromRequest(request, 'oz_' + role + '_token') || '');
-    if (identity?.role === role && identity.email) return identity;
+    if (identity?.email && (identity.role === role || (role === 'admin' && identity.role === 'floor'))) return identity;
   }
   return null;
 }
@@ -42,7 +42,8 @@ export async function GET(request: Request) {
   });
 }
 
-export async function PATCH(request: Request) {
+export const PATCH = auditStaffMutation(handlePATCH);
+async function handlePATCH(request: Request) {
   const payload = profileIdentity(request);
   if (!payload) {
     return NextResponse.json({ error: 'Invalid session' }, { status: 401 });
@@ -78,3 +79,4 @@ export async function PATCH(request: Request) {
   }
 }
 
+import { auditStaffMutation } from '@/lib/staffMutation';

@@ -18,7 +18,7 @@ import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/cl
 const getKitchenAuthHeaders = (): Record<string, string> => {
   if (typeof window === 'undefined') return {};
   const token = localStorage.getItem('oz_kitchen_token') || localStorage.getItem('oz_admin_token');
-  return token ? { Authorization: `Bearer ${token}` } : {};
+  return token ? { Authorization: `Bearer ${token}`, 'X-Staff-Panel': 'kitchen' } : { 'X-Staff-Panel': 'kitchen' };
 };
 
 export default function KitchenDashboard() {

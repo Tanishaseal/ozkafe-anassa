@@ -1260,13 +1260,13 @@ export async function addAuditLog(entry: {
   assertStorageConfigured();
   // Resolve identity from the signed request, never a client-supplied staff name.
   let auditDetails = entry.details;
-  if ((entry.actor === 'admin' || entry.actor === 'kitchen') && (!entry.action.startsWith('AUTH_') || entry.action === 'AUTH_LOGOUT')) {
+  if (entry.action !== 'STAFF_ACTIVITY' && (entry.actor === 'admin' || entry.actor === 'kitchen') && (!entry.action.startsWith('AUTH_') || entry.action === 'AUTH_LOGOUT')) {
     try {
       const requestHeaders = await headers();
       const request = new Request('http://localhost/audit-context', { headers: requestHeaders });
       const token = getTokenFromRequest(request, entry.actor === 'admin' ? 'oz_admin_token' : 'oz_kitchen_token');
       const identity = token ? verifyToken(token) : null;
-      if (identity && ['admin', 'kitchen'].includes(identity.role) && identity.email) {
+      if (identity && ['admin', 'floor', 'kitchen'].includes(identity.role) && identity.email) {
         auditDetails = `${identity.name || identity.email} (${identity.email}) — ${entry.details}`;
       }
     } catch { /* Background maintenance has no request/session identity. */ }
@@ -1295,6 +1295,7 @@ export async function addAuditLog(entry: {
       }).throwOnError();
     } catch (err) {
       console.warn('Supabase addAuditLog failed:', err);
+      if (entry.action === 'STAFF_ACTIVITY') throw err;
     }
   }
 
@@ -1566,7 +1567,7 @@ function mapOrderRow(row: OrderRow): Order {
   const deleted = instructions.match(/\[DELETED_BY_([^\]]+)\]/);
   return {
     id: row.id, orderNumber: row.order_number, tableNumber: row.table_number,
-    tableKey: row.table_key, sessionId: row.session_id, idempotencyKey: row.idempotency_key,
+    sessionId: row.session_id, idempotencyKey: row.idempotency_key,
     customerName: row.customer_name, customerPhone: row.customer_phone, customerFlat: row.customer_flat,
     items: row.items || [], subtotal: Number(row.subtotal ?? row.total), taxAmount: Number(row.tax_amount ?? 0), total: Number(row.total),
     specialInstructions: offerNotes(instructions.replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '')),

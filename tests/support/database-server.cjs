@@ -14,10 +14,14 @@ async function start() {
   const schema = fs.readFileSync('supabase/schema.sql','utf8').replace(/CREATE EXTENSION[^;]+;/g,'').replace(/DO \$\$[\s\S]*?END \$\$;/g,'').replace(/ALTER PUBLICATION[^;]+;/g,'');
   await db.exec(schema);
   const { randomBytes, scryptSync } = require('node:crypto');
-  const salt = randomBytes(16).toString('hex');
-  const hash = scryptSync('fixture-staff-password', salt, 64).toString('hex');
-  await db.query('INSERT INTO cafe_settings(key,value) VALUES($1,$2)', ['staff_password_scrypt', JSON.stringify({salt,hash})]);
-  await db.query('INSERT INTO cafe_settings(key,value) VALUES($1,$2)', ['staff_password_scrypt:primerolexyt704@gmail.com', JSON.stringify({salt,hash:scryptSync('fixture-kitchen-password', salt, 64).toString('hex')})]);
+  for (const [email,password] of [
+    ['tanishaseal20@gmail.com','fixture-staff-password'], ['sonmarinventure@gmail.com','fixture-staff-password'],
+    ['mamonix109@gmail.com','fixture-kitchen-password'], ['primerolexyt704@gmail.com','fixture-kitchen-password'],
+  ]) {
+    const salt = randomBytes(16).toString('hex');
+    const hash = scryptSync(password, salt, 64).toString('hex');
+    await db.query('INSERT INTO cafe_settings(key,value) VALUES($1,$2)', ['staff_login_v4:' + email, JSON.stringify({salt,hash})]);
+  }
   await db.exec(fs.readFileSync('supabase/migrations/20261113_workflow.sql','utf8'));
     await db.exec(fs.readFileSync('supabase/migrations/20261115_order_discounts.sql','utf8'));
   await db.exec(fs.readFileSync('supabase/migrations/20261202_payments.sql','utf8'));

@@ -170,6 +170,7 @@ export interface StaffShift {
 }
 
 export type AuditAction = 
+  | 'STAFF_ACTIVITY'
   | 'BILL_PRINTED'
   | 'PAYMENT_REFUND_REQUESTED'
   | 'AUTH_ADMIN_SUCCESS'

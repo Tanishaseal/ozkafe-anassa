@@ -1,3 +1,4 @@
+import { auditStaffMutation } from '@/lib/staffMutation';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
 import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
@@ -8,7 +9,7 @@ import { offerNotes } from '@/lib/offerMetadata';
 import { createOrder, getOrders, getOrderById, updateOrderStatus, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
 import { OrderStatus } from '@/lib/types';
-import { verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
+import { floorSession, verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
 import { checkRateLimit, getClientIdentifier, rateLimitProfiles } from '@/lib/rateLimit';
 
 async function getOrderLedger() {
@@ -43,7 +44,7 @@ export async function GET(request: Request) {
 
     // 1. Admin order ledger query: MUST have admin auth
     if (all === 'true') {
-      if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
+      if (!floorSession(request) && !verifyAuthHeaderOrCookie(request, ['admin'])) {
         return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
       }
       const orders = await getOrderLedger();
@@ -102,7 +103,8 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = auditStaffMutation(handlePOST);
+async function handlePOST(request: Request) {
   try {
     const clientKey = getClientIdentifier(request, 'orders_post');
     const rate = checkRateLimit(clientKey, rateLimitProfiles.ordersCreate.maxRequests, rateLimitProfiles.ordersCreate.windowMs);
@@ -484,9 +486,11 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PATCH(request: Request) {
+export const PATCH = auditStaffMutation(handlePATCH);
+async function handlePATCH(request: Request) {
   // Guard: Advancing order status, settling bill, or editing receipts requires Kitchen Staff or Admin credentials
-  if (!verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) {
+  const floor = floorSession(request);
+  if (!floor && !verifyAuthHeaderOrCookie(request, ['kitchen', 'admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Staff access required.' }, { status: 401 });
   }
 
@@ -495,6 +499,7 @@ export async function PATCH(request: Request) {
     const userAgent = (request.headers.get('user-agent') || 'Unknown').slice(0, 100);
     const body = await request.json();
     const { id, status, action, updates, staffName } = body;
+    if (floor && !['settle_bill','edit_receipt','mark_printed'].includes(action)) return NextResponse.json({error:'Action unavailable'}, {status:403});
 
     if (!id) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
@@ -516,7 +521,7 @@ export async function PATCH(request: Request) {
 
     // ── 1. BILL SETTLEMENT (CUSTOMER PAID) ──
     if (action === 'settle_bill') {
-      if (!verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Only admin can record payment collection' }, { status: 403 });
+      if (!floor && !verifyAuthHeaderOrCookie(request, ['admin'])) return NextResponse.json({ error: 'Floor access required' }, { status: 403 });
       const adminToken = getTokenFromRequest(request, 'oz_admin_token');
       const adminName = (adminToken && verifyToken(adminToken)?.name) || 'Admin';
       const order = await getOrderById(id);
@@ -601,9 +606,11 @@ export async function PATCH(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export const DELETE = auditStaffMutation(handleDELETE);
+async function handleDELETE(request: Request) {
   // Guard: Only admin can delete orders
-  if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
+  const floor = floorSession(request);
+  if (!floor && !verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required to delete orders.' }, { status: 401 });
   }
 
@@ -611,6 +618,7 @@ export async function DELETE(request: Request) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
     const permanent = searchParams.get('permanent') === 'true';
+    if (floor && permanent) return NextResponse.json({error:'Owner access required'}, {status:403});
     if (!id) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
     }

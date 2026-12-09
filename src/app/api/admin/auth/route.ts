@@ -8,7 +8,7 @@ export async function GET(request: Request) {
   const token = getTokenFromRequest(request, 'oz_admin_token');
   if (token) {
     const payload = verifyToken(token);
-    if (payload && payload.role === 'admin' && payload.email) {
+    if (payload && (payload.role === 'admin' || payload.role === 'floor') && payload.email) {
       const emailNorm = payload.email.toLowerCase().trim();
 
       {

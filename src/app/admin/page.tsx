@@ -46,6 +46,7 @@ export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   useStaffActivity('admin', isAuthenticated, setIsAuthenticated);
   const [currentUser, setCurrentUser] = useState<StaffUser | null>(null);
+  const owner = isAuditOwner(currentUser?.email);
   const [isAccountPanelOpen, setIsAccountPanelOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
 
@@ -270,7 +271,7 @@ export default function AdminPage() {
         setIsAuthenticated(true);
         const adminData = await adminRes.json();
         if (adminData.stats) setStats(adminData.stats);
-        if (adminData.settings) setSettings(adminData.settings);
+        if (adminData.settings) setSettings(prev => ({...prev,...adminData.settings}));
         if (adminData.staff) setStaff(adminData.staff);
         if (adminData.database) setDbStatus(adminData.database);
       }
@@ -1349,7 +1350,7 @@ export default function AdminPage() {
 
     // Staff on break alert
     const staffOnBreak = staff.filter((s) => s.status === 'break');
-    if (staffOnBreak.length > 0) {
+    if (owner && staffOnBreak.length > 0) {
       list.push({
         id: 'staff-break',
         type: 'info',
@@ -1360,7 +1361,7 @@ export default function AdminPage() {
     }
 
     return list;
-  }, [menuItems, orders, staff]);
+  }, [menuItems, orders, staff, owner]);
 
   // ── FILTERED DATA LISTS ──
   const filteredMenuItems = useMemo(() => {
@@ -1573,6 +1574,7 @@ export default function AdminPage() {
             )}
           </button>
 
+          {owner && <>
           {/* 4. Staff Schedule */}
           <button
             onClick={() => { setActiveTab('staff'); setIsMobileSidebarOpen(false); }}
@@ -1640,6 +1642,7 @@ export default function AdminPage() {
             <span className="admin-nav-label">Tables & QR</span>
           </button>
 
+          </>}
           {/* 9. Security Audit Logs */}
           {isAuditOwner(currentUser?.email) && (
           <button
@@ -1938,7 +1941,7 @@ export default function AdminPage() {
           {activeTab === 'dashboard' && (
             <div>
               {/* 1. TOP METRIC CARDS (4 Cards with Subtle Trend Indicators) */}
-              <div className="admin-metrics-grid">
+              {owner && <div className="admin-metrics-grid">
                 {/* Metric 1: Today's Sales */}
                 <div className="admin-metric-card">
                   <div className="admin-metric-top">
@@ -2029,8 +2032,7 @@ export default function AdminPage() {
                     </span>
                   </div>
                 </div>
-              </div>
-
+              </div>}
               {/* 2. OPERATIONAL ALERTS SECTION */}
               {activeAlerts.length > 0 && (
                 <div className="admin-alerts-container">
@@ -2619,7 +2621,7 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 4: STAFF SCHEDULE & ROSTER
               ══════════════════════════════════════════ */}
-          {activeTab === 'staff' && (
+          {owner && activeTab === 'staff' && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
                 <div>
@@ -2687,7 +2689,7 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 6: ANALYTICS & FINANCIAL RECORD
               ══════════════════════════════════════════ */}
-          {activeTab === 'analytics' && (
+          {owner && activeTab === 'analytics' && (
             <div>
               <div className="admin-metrics-grid">
                 <div className="admin-metric-card">
@@ -2754,7 +2756,7 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 7: SETTINGS SCREEN (FIXES SCREENSHOTS 1 & 2)
               ══════════════════════════════════════════ */}
-          {activeTab === 'settings' && (
+          {owner && activeTab === 'settings' && (
             <div className="admin-settings-section">
               {/* Card 1: Cafe Identity */}
               <div className="admin-settings-card">
@@ -2992,7 +2994,7 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 8: TABLES & QR CODE GENERATION
               ══════════════════════════════════════════ */}
-          {activeTab === 'tables' && (
+          {owner && activeTab === 'tables' && (
             <div>
               <div className="admin-card">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
@@ -3554,7 +3556,7 @@ export default function AdminPage() {
       {/* ══════════════════════════════════════════
           MODAL: DATABASE CLEAN WIPE CONFIRM (LIVE LAUNCH)
           ══════════════════════════════════════════ */}
-      {isWipeModalOpen && (
+      {owner && isWipeModalOpen && (
         <div className="admin-modal-overlay" onClick={() => setIsWipeModalOpen(false)}>
           <div className="admin-modal-box" onClick={(e) => e.stopPropagation()}>
             <div className="admin-modal-header" style={{ borderBottomColor: '#FCA5A5' }}>

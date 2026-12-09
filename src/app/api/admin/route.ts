@@ -1,3 +1,4 @@
+import { auditStaffMutation } from '@/lib/staffMutation';
 import { canReadAudits } from '@/lib/auditAuth';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
@@ -17,10 +18,14 @@ import {
   createOrder,
   updateOrderDetails
 } from '@/lib/store';
-import { verifyAuthHeaderOrCookie } from '@/lib/auth';
+import { floorSession, verifyAuthHeaderOrCookie } from '@/lib/auth';
 import { isSupabaseConfigured } from '@/lib/supabaseServer';
 
 export async function GET(request: Request) {
+  if (floorSession(request)) {
+    const {isOpen, gstPercent, warningTimeMinutes, dangerTimeMinutes} = await getCafeSettings();
+    return NextResponse.json({success:true, settings:{isOpen, gstPercent, warningTimeMinutes, dangerTimeMinutes}, staff:[]}, {headers:{'Cache-Control':'private, no-store'}});
+  }
   // Guard: Admin auth required
   if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
@@ -94,9 +99,11 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+export const POST = auditStaffMutation(handlePOST);
+async function handlePOST(request: Request) {
   // Guard: Admin auth required
-  if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
+  const floor = floorSession(request);
+  if (!floor && !verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
   }
 
@@ -104,6 +111,13 @@ export async function POST(request: Request) {
     const { searchParams } = new URL(request.url);
     const action = searchParams.get('action');
     const body = await request.json().catch(() => ({}));
+    if (floor) {
+      const allowed = ['manual_order','edit_order','update_order','restock_inventory','update_inventory','sync_menu'];
+      const actions = [action, body.action].filter(Boolean);
+      if (!actions.length || actions.some(value => !allowed.includes(value))) {
+        return NextResponse.json({error:'Owner access required'}, {status:403});
+      }
+    }
 
     // Action 1: Purge all orders and logs for live launch
     if (action === 'purge_database' || body.action === 'purge_database') {
@@ -208,7 +222,8 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PATCH(request: Request) {
+export const PATCH = auditStaffMutation(handlePATCH);
+async function handlePATCH(request: Request) {
   // Guard: Admin auth required
   if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
@@ -244,7 +259,8 @@ export async function PATCH(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+export const DELETE = auditStaffMutation(handleDELETE);
+async function handleDELETE(request: Request) {
   // Guard: Admin auth required
   if (!verifyAuthHeaderOrCookie(request, ['admin'])) {
     return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });

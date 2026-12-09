@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { staffRoles } from './auditAccess';
 
-export const STAFF_SESSION_VERSION = 3;
+export const STAFF_SESSION_VERSION = 4;
 
 function sessionSecret(): string {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
@@ -10,7 +10,7 @@ function sessionSecret(): string {
 }
 
 export interface TokenPayload {
-  role: 'admin' | 'kitchen' | 'table';
+  role: 'admin' | 'floor' | 'kitchen' | 'table';
   tableNumber?: number | string;
   sessionId?: string;
   name?: string;
@@ -60,11 +60,15 @@ export function verifyToken(token: string): TokenPayload | null {
     );
 
     // Check expiration
-    if (!Number.isFinite(payload.exp) || Date.now() >= payload.exp || !['admin', 'kitchen', 'table'].includes(payload.role)) {
+    if (!Number.isFinite(payload.exp) || Date.now() >= payload.exp || !['admin', 'floor', 'kitchen', 'table'].includes(payload.role)) {
       return null;
     }
 
-    if (payload.role !== 'table' && (payload.staffSession !== STAFF_SESSION_VERSION || !staffRoles(payload.email).includes(payload.role))) return null;
+    if (payload.role !== 'table') {
+      const roles = staffRoles(payload.email);
+      if (payload.staffSession !== STAFF_SESSION_VERSION) return null;
+      if (payload.role === 'floor' ? !roles.includes('kitchen') || roles.includes('admin') : !roles.includes(payload.role)) return null;
+    }
     return payload;
   } catch {
     return null;
@@ -119,6 +123,11 @@ export function verifyTableQRToken(tableNumber: number | string, secretKey: stri
 /**
  * Helper to inspect cookie string or Next.js Request cookies for role
  */
+export function floorSession(request: Request) {
+  const identity = verifyToken(getTokenFromRequest(request, 'oz_admin_token') || '');
+  return identity?.role === 'floor' ? identity : null;
+}
+
 export function verifyAuthHeaderOrCookie(request: Request, allowedRoles: ('admin' | 'kitchen')[]): boolean {
   // 1. Check Authorization Bearer header
   const authHeader = request.headers.get('authorization');
