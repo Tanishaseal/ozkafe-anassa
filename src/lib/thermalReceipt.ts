@@ -19,7 +19,8 @@ export function thermalReceiptIntent(canvas: HTMLCanvasElement) {
     }
     chunks.push('\x1dv0\x00', String.fromCharCode(stride, 0, rows, 0), String.fromCharCode(...bytes));
   }
-  chunks.push('\n\n\n');
+  // Advance past the tear bar after the footer (ESC J, 144 feed units).
+  chunks.push('\x1bJ\x90');
   const data = btoa(chunks.join(''));
   if (data.length > 650000) throw new Error('Receipt exceeds the Android handoff size');
   return 'intent:base64,' + data + '#Intent;scheme=rawbt;package=' + rawbtPackage +

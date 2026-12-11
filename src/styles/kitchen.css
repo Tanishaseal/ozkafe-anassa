@@ -1140,7 +1140,30 @@
   width: min(420px, calc(100vw - 20px));
   max-height: calc(100dvh - 24px);
 }
-.kot-print-area td:first-child { overflow-wrap: anywhere; }
+.kitchen-receipt-items {
+  width: 100%;
+  margin-bottom: 6px;
+  border-collapse: collapse;
+  border-bottom: 1px dashed #78716c;
+  font-size: 11px;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+}
+.kitchen-receipt-items th { border-bottom: 1px solid #ddd; font-size: 10px; }
+.kitchen-receipt-items :is(td, th) {
+  padding: 2px 0 2px 7px;
+  text-align: right;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.kitchen-receipt-items :is(td, th):first-child {
+  padding-left: 0;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.kitchen-receipt-items td:last-child { font-weight: 700; }
 .kot-print-area td:not(:first-child) { white-space: nowrap; }
 .kot-print-area { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 

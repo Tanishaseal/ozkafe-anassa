@@ -1338,14 +1338,9 @@ export default function KitchenDashboard() {
                 </div>
 
                 {/* ITEMS ORDERED */}
-                <table style={{ width: '100%', fontSize: 11.5, borderBottom: '1.5px dashed #78716C', paddingBottom: 8, marginBottom: 8, borderCollapse: 'collapse' }}>
+                <table className="kitchen-receipt-items">
                   <thead>
-                    <tr style={{ textAlign: 'left', borderBottom: '1px solid #ddd', fontSize: 10.5 }}>
-                      <th style={{ padding: '4px 0' }}>ITEM</th>
-                      <th style={{ padding: '4px 0', textAlign: 'center' }}>QTY</th>
-                      <th style={{ padding: '4px 0', textAlign: 'right' }}>RATE</th>
-                      <th style={{ padding: '4px 0', textAlign: 'right' }}>AMOUNT</th>
-                    </tr>
+                    <tr><th>ITEM</th><th>QTY</th><th>RATE</th><th>AMOUNT</th></tr>
                   </thead>
                   <tbody>
                     {printOrder.items.map((it, i) => {
@@ -1354,13 +1349,13 @@ export default function KitchenDashboard() {
                       const itemAmt = itemRate * itemQty;
                       return (
                         <tr key={i}>
-                          <td style={{ padding: '4px 0', fontWeight: 600 }}>
+                          <td>
                             {it.name}
                             {it.selectedSize && it.selectedSize !== 'Regular' ? ` (${it.selectedSize})` : ''}
                           </td>
-                          <td style={{ textAlign: 'center', fontWeight: 'bold', width: 36, padding: '4px 0' }}>{itemQty}x</td>
-                          <td style={{ textAlign: 'right', padding: '4px 0', color: '#555' }}>₹{itemRate.toFixed(2)}</td>
-                          <td style={{ textAlign: 'right', padding: '4px 0', fontWeight: 700 }}>₹{itemAmt.toFixed(2)}</td>
+                          <td>{itemQty}x</td>
+                          <td>₹{itemRate.toFixed(2)}</td>
+                          <td>₹{itemAmt.toFixed(2)}</td>
                         </tr>
                       );
                     })}
@@ -1396,7 +1391,7 @@ export default function KitchenDashboard() {
                 </div>
 
                 {/* THANK YOU MSG */}
-                <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, color: '#1C1917', paddingTop: 10, borderTop: '1.5px dashed #78716C' }}>
+                <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, color: '#1C1917', padding: '8px 0 12px', breakInside: 'avoid', borderTop: '1.5px dashed #78716C' }}>
                   Thank You For Visiting OZKAFE ANASSA!
                 </div>
               </div>

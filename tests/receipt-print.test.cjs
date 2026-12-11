@@ -15,7 +15,7 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
       window.print = () => { window.lastPrintedBill = document.querySelector('.kot-print-area')?.outerHTML; };
     });
     for(const count of [2,35]){
-      const response=await ctx.request.post('/api/orders',{data:{action:'kitchen_custom_order',customerName:'Print Test',items:Array.from({length:count},(_,i)=>({id:'print-'+i,name:'Receipt dish '+(i+1),price:100,quantity:1})),subtotal:count*100,taxAmount:count*5,total:count*105,isPaid:true}});
+      const response=await ctx.request.post('/api/orders',{data:{action:'kitchen_custom_order',customerName:'Print Test',items:Array.from({length:count},(_,i)=>({id:'print-'+i,name:'Receipt dish '+(i+1)+(i === 0 ? ' Loaded Veggie Pizza with Extra Mushrooms' : ''),price:100,quantity:1})),subtotal:count*100,taxAmount:count*5,total:count*105,isPaid:true}});
       assert(response.ok(),await response.text());
       const {order}=await response.json();
       await page.goto('/kitchen');
@@ -27,11 +27,18 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
       await page.getByRole('button',{name:'Close Receipt'}).click();
       await row.getByRole('button',{name:'View Bill',exact:true}).click();
       assert.equal(await page.locator('.kot-print-area').evaluate(el=>el.outerHTML), direct);
-      for(const [width,height] of [[390,844],[1440,900]]){
+      for(const [width,height] of [[320,640],[390,844],[1440,900]]){
         await page.setViewportSize({width,height});
         await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
         if (width < 641) await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeInViewport();
         const modal = page.locator('.admin-modal-box');
+        const separated = await page.locator('.kitchen-receipt-items tbody tr').first().evaluate(row => {
+          const bounds = [...row.cells].map(cell => {
+            const range = document.createRange(); range.selectNodeContents(cell); return range.getBoundingClientRect();
+          });
+          return bounds.every((box,i) => !i || box.left >= bounds[i-1].right + 2);
+        });
+        assert(separated, 'Receipt columns have space between their contents');
         await modal.hover();
         await page.mouse.wheel(0,4000);
         await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeInViewport();
@@ -47,7 +54,7 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
         await page.pdf({path:file,width:'80mm',height:'297mm',printBackground:true,margin:{top:'5mm',bottom:'5mm',left:'4mm',right:'4mm'}});
         const text=execFileSync('pdftotext',[file,'-'],{encoding:'utf8'});
         for(let i=1;i<=count;i++)assert(text.includes('Receipt dish '+i),'Missing dish '+i);
-        assert(text.includes('TOTAL'));assert(text.includes((count*105).toFixed(2)));
+        assert.match(text,/Thank You For Visiting OZKAFE ANASSA!/);assert(text.includes('TOTAL'));assert(text.includes((count*105).toFixed(2)));
         assert(!text.includes('Print Receipt'));assert(!text.includes('Kitchen Order History'));
         await page.emulateMedia({media:'screen'});
       }
@@ -83,7 +90,7 @@ test('Android direct and preview printing hand off identical raster receipts', {
       rows += height;
       offset += 8 + height * 72;
     }
-    assert.equal(bytes.length,offset+3);
+    assert.deepEqual([...bytes.subarray(offset)], [27,74,144]);
     assert(rows > 200);
     assert(bytes.subarray(10,offset).some(x=>x===255));
     await page.getByRole('button',{name:'Close Receipt'}).click();
