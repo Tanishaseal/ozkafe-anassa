@@ -1294,3 +1294,10 @@
     flex-basis: 100%;
   }
 }
+
+.kds-custom-payment { min-width: 0; margin: 0; padding: 8px 12px 12px; border: 1px solid #e5dfd7; border-radius: 10px; }
+.kds-custom-payment legend { padding: 0 4px; font-size: 12px; font-weight: 700; }
+.kds-custom-payment > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.kds-custom-payment label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 1px solid #e5dfd7; border-radius: 8px; cursor: pointer; }
+.kds-custom-payment label:has(:checked) { border-color: #8e402a; background: #fff7ed; }
+.kds-custom-payment input { accent-color: #8e402a; }

@@ -48,7 +48,9 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       await editor.getByRole('button', {name:'OK', exact:true}).click();
       await expect(changeTime).toContainText('12:09');
       await bill.getByRole('button', {name: /Add Another Dish/}).click();
-      await bill.getByLabel('Payment received').check();
+      await expect(bill.getByRole('radio')).toHaveCount(2);
+      await expect(bill.getByRole('radio',{name:'Cash'})).toBeChecked();
+      await bill.getByRole('radio',{name:'UPI'}).check();
       for (const [width,height] of [[320,568],[844,390],[768,1024],[1440,900]]) {
         await kitchen.setViewportSize({width,height});
         await bill.evaluate(el => el.scrollTop = el.scrollHeight);
@@ -60,6 +62,22 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       await expect(bill).not.toContainText(/unpaid|settle/i);
       await bill.getByRole('button', {name: 'Close', exact: true}).first().click();
     }
+    await kitchen.locator('.kds-custom-bill-btn').click();
+    const custom = kitchen.getByRole('dialog', {name:/Add Custom Bill/});
+    const mode = cash ? 'Cash' : 'UPI';
+    await custom.getByRole('radio',{name:mode}).check();
+    const saved = kitchen.waitForResponse(r => r.url().endsWith('/api/orders') && r.request().method() === 'POST');
+    await custom.getByRole('button',{name:/Record Bill/}).click();
+    const result = await saved;
+    assert(result.ok(),await result.text());
+    const manual = (await result.json()).order;
+    assert.equal(manual.isPaid,true);
+    const manualRow = kitchen.locator('tr').filter({hasText:manual.orderNumber});
+    await expect(manualRow).toContainText('Payment mode: ' + mode);
+    await manualRow.getByRole('button',{name:'View Bill',exact:true}).click();
+    await expect(kitchen.locator('.kot-print-area')).toContainText('Payment mode: ' + mode);
+    await kitchen.getByRole('button',{name:'Close Receipt'}).click();
+    await kitchen.getByRole('button',{name:/Live KDS Board/}).click();
     for(const [width,height] of [[390,844],[844,390],[1440,900]]){
       await kitchen.setViewportSize({width,height});
       await card.getByRole('button',{name:'View Bill',exact:true}).click();
@@ -70,7 +88,9 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       }
       await expect(kitchen.getByRole('button',{name:'Edit Receipt',exact:true})).toHaveCount(0);
       await expect(kitchen.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
+      const previousPrints = await kitchen.evaluate(()=>window.__printCalls);
       await kitchen.getByRole('button',{name:'Print Receipt',exact:true}).click();
+      await expect.poll(()=>kitchen.evaluate(()=>window.__printCalls)).toBe(previousPrints+1);
       await kitchen.getByRole('button',{name:'Close Receipt',exact:true}).click();
     }
     assert.equal(await kitchen.evaluate(()=>window.__printCalls),3);

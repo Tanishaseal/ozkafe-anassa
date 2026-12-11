@@ -56,8 +56,7 @@ export default function KitchenDashboard() {
   const [customBillFlat, setCustomBillFlat] = useState('');
   const [customBillItems, setCustomBillItems] = useState<{ id: string; name: string; price: number; quantity: number; selectedSize: string; category?: string }[]>([]);
   const [customBillNotes, setCustomBillNotes] = useState('');
-  const [customBillIsPaid, setCustomBillIsPaid] = useState(false);
-  const [customBillPaymentMethod, setCustomBillPaymentMethod] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
+  const [customBillPaymentMethod, setCustomBillPaymentMethod] = useState<'Cash' | 'UPI'>('Cash');
   const [isSubmittingCustomBill, setIsSubmittingCustomBill] = useState(false);
   const [customBillSuccessMsg, setCustomBillSuccessMsg] = useState('');
   const [adminDeleteAlert, setAdminDeleteAlert] = useState('');
@@ -407,7 +406,6 @@ export default function KitchenDashboard() {
     setCustomBillPhone('');
     setCustomBillFlat('');
     setCustomBillNotes('');
-    setCustomBillIsPaid(false);
     setCustomBillPaymentMethod('Cash');
 
     let items = availableMenuItems;
@@ -544,12 +542,12 @@ export default function KitchenDashboard() {
       subtotal,
       taxAmount,
       total,
-      specialInstructions: customBillIsPaid ? `Payment method: ${customBillPaymentMethod}\n${notes}` : notes,
+      specialInstructions: `Payment method: ${customBillPaymentMethod}\n${notes}`,
       createdAt: customCreatedAt,
       updatedAt: Date.now(),
       status: 'served',
-      isPaid: customBillIsPaid,
-      settledBy: customBillIsPaid ? (currentUser?.name || staffName || 'Kitchen Staff') : undefined,
+      isPaid: true,
+      settledBy: currentUser?.name || staffName || 'Kitchen Staff',
     };
 
     // ── STEP 1: OPTIMISTIC UI UPDATE ──
@@ -583,8 +581,8 @@ export default function KitchenDashboard() {
       specialInstructions: optimisticCustomOrder.specialInstructions,
       createdAt: customCreatedAt,
       status: 'served',
-      isPaid: customBillIsPaid,
-      settledBy: customBillIsPaid ? (currentUser?.name || staffName || 'Kitchen Staff') : undefined,
+      isPaid: true,
+      settledBy: currentUser?.name || staffName || 'Kitchen Staff',
       staffName: currentUser?.name || staffName || 'Kitchen Staff',
     };
 
@@ -1706,88 +1704,19 @@ export default function KitchenDashboard() {
                 </div>
               </div>
 
-              {/* 5. Payment & Settlement Status */}
-              <div style={{ background: '#FAF8F5', padding: '12px 14px', borderRadius: 10, border: '1px solid #E5DFD7' }}>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#44403C', marginBottom: 6 }}>
-                  <Icon name="card" /> Payment
-                </label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: `1.5px solid ${!customBillIsPaid ? '#8E402A' : '#E5DFD7'}`,
-                      background: !customBillIsPaid ? '#FFF7ED' : '#FFFFFF',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: !customBillIsPaid ? '#8E402A' : '#57534E',
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="paymentStatus"
-                      checked={!customBillIsPaid}
-                      onChange={() => setCustomBillIsPaid(false)}
-                      style={{ accentColor: '#8E402A' }}
-                    />
-                    <span><Icon name="clock" /> Collect later</span>
-                  </label>
-
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      border: `1.5px solid ${customBillIsPaid ? '#15803D' : '#E5DFD7'}`,
-                      background: customBillIsPaid ? '#DCFCE7' : '#FFFFFF',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: customBillIsPaid ? '#15803D' : '#57534E',
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name="paymentStatus"
-                      checked={customBillIsPaid}
-                      onChange={() => setCustomBillIsPaid(true)}
-                      style={{ accentColor: '#15803D' }}
-                    />
-                    <span><Icon name="check" /> Payment received</span>
-                  </label>
+              <fieldset className="kds-custom-payment">
+                <legend>Payment method</legend>
+                <div>
+                  {(['Cash', 'UPI'] as const).map(method => (
+                    <label key={method}>
+                      <input type="radio" name="customBillPaymentMethod" value={method}
+                        checked={customBillPaymentMethod === method}
+                        onChange={() => setCustomBillPaymentMethod(method)} />
+                      {method}
+                    </label>
+                  ))}
                 </div>
-
-                {customBillIsPaid && (
-                  <div style={{ marginTop: 10, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-                    <span style={{ fontSize: 11.5, fontWeight: 600, color: '#44403C' }}>Payment Method:</span>
-                    {(['Cash', 'UPI', 'Card'] as const).map((method) => (
-                      <button
-                        key={method}
-                        type="button"
-                        onClick={() => setCustomBillPaymentMethod(method)}
-                        style={{
-                          padding: '3px 10px',
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          border: customBillPaymentMethod === method ? '1.5px solid #15803D' : '1px solid #D6D3D1',
-                          background: customBillPaymentMethod === method ? '#15803D' : '#FFFFFF',
-                          color: customBillPaymentMethod === method ? '#FFFFFF' : '#44403C',
-                        }}
-                      >
-                        {method}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              </fieldset>
 
               {/* 6. Live Bill Total */}
               {(() => {
