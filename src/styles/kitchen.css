@@ -1301,3 +1301,6 @@
 .kds-custom-payment label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 10px; border: 1px solid #e5dfd7; border-radius: 8px; cursor: pointer; }
 .kds-custom-payment label:has(:checked) { border-color: #8e402a; background: #fff7ed; }
 .kds-custom-payment input { accent-color: #8e402a; }
+
+.kds-custom-discount { display: flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-weight: 600; }
+.kds-custom-discount input { accent-color: #8e402a; }

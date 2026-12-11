@@ -36,3 +36,8 @@ export function menuTotals(subtotal: number, settings: {christmasOfferEnabled?: 
   const gstPercent = offer ? CHRISTMAS_GST : settings.gstPercent ?? 5;
   return { ...subtotalTotals(subtotal, gstPercent, offer ? CHRISTMAS_DISCOUNT : 0), gstPercent };
 }
+
+export function customBillTotals(items: { price: number; quantity: number }[], gstPercent: number, christmasOffer: boolean) {
+  const rate = christmasOffer ? CHRISTMAS_GST : gstPercent;
+  return { ...billTotals(items, rate, christmasOffer ? CHRISTMAS_DISCOUNT : 0), gstPercent: rate };
+}

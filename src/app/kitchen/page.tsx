@@ -2,6 +2,7 @@
 import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
+import { CHRISTMAS_DISCOUNT, customBillTotals } from '@/lib/pricing';
 import DiscountSummary from '@/components/DiscountSummary';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -55,6 +56,7 @@ export default function KitchenDashboard() {
   const [customBillPhone, setCustomBillPhone] = useState('');
   const [customBillFlat, setCustomBillFlat] = useState('');
   const [customBillItems, setCustomBillItems] = useState<{ id: string; name: string; price: number; quantity: number; selectedSize: string; category?: string }[]>([]);
+  const [customChristmasOffer, setCustomChristmasOffer] = useState(false);
   const [customBillNotes, setCustomBillNotes] = useState('');
   const [customBillPaymentMethod, setCustomBillPaymentMethod] = useState<'Cash' | 'UPI'>('Cash');
   const [isSubmittingCustomBill, setIsSubmittingCustomBill] = useState(false);
@@ -407,6 +409,7 @@ export default function KitchenDashboard() {
     setCustomBillFlat('');
     setCustomBillNotes('');
     setCustomBillPaymentMethod('Cash');
+    setCustomChristmasOffer(false);
 
     let items = availableMenuItems;
     if (!items || items.length === 0) {
@@ -487,6 +490,8 @@ export default function KitchenDashboard() {
     setCustomBillItems((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const customAmounts = customBillTotals(customBillItems, kitchenSettings.gstPercent, customChristmasOffer);
+
   const handleSubmitCustomBill = async (e: React.FormEvent) => {
     e.preventDefault();
     if (customBillItems.length === 0) {
@@ -511,10 +516,7 @@ export default function KitchenDashboard() {
     }
 
     const previousHistory = [...historyOrders];
-    const subtotal = customBillItems.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
-    const gstRate = kitchenSettings.gstPercent;
-    const taxAmount = Number(((subtotal * gstRate) / 100).toFixed(2));
-    const total = subtotal + taxAmount;
+    const { subtotal, taxAmount, total, discountPercent } = customAmounts;
     const customCreatedAt = customBillDateTime ? new Date(customBillDateTime).getTime() : Date.now();
     if (!Number.isFinite(customCreatedAt) || customCreatedAt > Date.now()) {
       alert("Custom orders must use a valid past or present date and time.");
@@ -542,6 +544,8 @@ export default function KitchenDashboard() {
       subtotal,
       taxAmount,
       total,
+      christmasOffer: customChristmasOffer,
+      discountPercent,
       specialInstructions: `Payment method: ${customBillPaymentMethod}\n${notes}`,
       createdAt: customCreatedAt,
       updatedAt: Date.now(),
@@ -563,6 +567,7 @@ export default function KitchenDashboard() {
     let res: Response | null = null;
     const payload = {
       action: 'kitchen_custom_order',
+      christmasOffer: customChristmasOffer,
       tableNumber: customBillTable,
       customerName: customBillGuest.trim() || 'Counter Walk-in',
       customerPhone: customBillPhone.trim(),
@@ -1718,17 +1723,22 @@ export default function KitchenDashboard() {
                 </div>
               </fieldset>
 
+              <label className="kds-custom-discount">
+                <input type="checkbox" checked={customChristmasOffer} onChange={event => setCustomChristmasOffer(event.target.checked)} />
+                Apply Christmas discount ({CHRISTMAS_DISCOUNT}%)
+              </label>
+
               {/* 6. Live Bill Total */}
               {(() => {
-                const subtotal = customBillItems.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
-                const taxAmount = Number(((subtotal * kitchenSettings.gstPercent) / 100).toFixed(2));
-                const total = subtotal + taxAmount;
+                const { subtotal, discountAmount, gstPercent, taxAmount, total } = customAmounts;
 
                 return (
                   <div style={{ background: '#2A2118', color: '#FFFFFF', padding: '12px 16px', borderRadius: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontSize: 11.5, color: '#D6CEC3' }}>
-                        Subtotal: ₹{subtotal.toFixed(2)} + GST {kitchenSettings.gstPercent}%: ₹{taxAmount.toFixed(2)}
+                        Subtotal: ₹{subtotal.toFixed(2)}
+                        {customChristmasOffer && <div>Christmas discount ({CHRISTMAS_DISCOUNT}%): −₹{discountAmount.toFixed(2)}</div>}
+                        <div>GST {gstPercent}%: ₹{taxAmount.toFixed(2)}</div>
                       </div>
                       <div style={{ fontSize: 11, color: '#A8A29E', marginTop: 2 }}>
                         {customBillItems.reduce((sum, it) => sum + (Number(it.quantity) || 1), 0)} items · Direct to History & Admin

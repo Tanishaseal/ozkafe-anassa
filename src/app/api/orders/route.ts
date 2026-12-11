@@ -4,7 +4,7 @@ import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
-import { MAX_ITEM_QUANTITY, menuPrice, menuTotals } from '@/lib/pricing';
+import { MAX_ITEM_QUANTITY, customBillTotals, menuPrice, menuTotals } from '@/lib/pricing';
 import { offerNotes } from '@/lib/offerMetadata';
 import { createOrder, getOrders, getOrderById, updateOrderStatus, RestrictedOrderEdit, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
@@ -157,12 +157,7 @@ async function handlePOST(request: Request) {
 
       const customCreatedAt = customOrderTimestamp(createdAt);
       if (customCreatedAt === null) return NextResponse.json({ error: 'Custom orders must use a valid past or present date and time' }, { status: 400 });
-      const order = await createOrder({
-        tableNumber: tableNumber || 'Takeaway',
-        customerName: customerName ? customerName.trim() : 'Counter Guest',
-        customerPhone: customerPhone ? customerPhone.trim() : '',
-        customerFlat: customerFlat ? customerFlat.trim() : undefined,
-        items: items.map((it: import('@/lib/types').OrderItem) => ({
+      const customItems = items.map((it: import('@/lib/types').OrderItem) => ({
           id: it.id,
           name: it.name,
           price: Number(it.price) || 0,
@@ -170,10 +165,21 @@ async function handlePOST(request: Request) {
           selectedSize: it.selectedSize || 'Regular',
           category: it.category || 'General',
           isAddon: Boolean(it.isAddon),
-        })),
-        subtotal: Number(subtotal) || 0,
-        taxAmount: Number(taxAmount) || 0,
-        total: Number(total) || 0,
+        }));
+      let amounts = { subtotal: Number(subtotal) || 0, taxAmount: Number(taxAmount) || 0, total: Number(total) || 0, christmasOffer: false, discountPercent: 0 };
+      if (body.action === 'kitchen_custom_order' && body.christmasOffer !== undefined) {
+        if (typeof body.christmasOffer !== 'boolean') return NextResponse.json({ error: 'Invalid Christmas discount selection' }, { status: 400 });
+        const settings = await getCafeSettings();
+        const calculated = customBillTotals(customItems, settings.gstPercent, body.christmasOffer);
+        amounts = { subtotal: calculated.subtotal, taxAmount: calculated.taxAmount, total: calculated.total, christmasOffer: body.christmasOffer, discountPercent: calculated.discountPercent };
+      }
+      const order = await createOrder({
+        tableNumber: tableNumber || 'Takeaway',
+        customerName: customerName ? customerName.trim() : 'Counter Guest',
+        customerPhone: customerPhone ? customerPhone.trim() : '',
+        customerFlat: customerFlat ? customerFlat.trim() : undefined,
+        items: customItems,
+        ...amounts,
         specialInstructions: specialInstructions?.trim() || `Custom bill recorded from Kitchen by ${staffName || 'Staff'}`,
         createdAt: customCreatedAt,
         status: status || 'served',
