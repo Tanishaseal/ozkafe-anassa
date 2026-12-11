@@ -1114,6 +1114,27 @@
   }
 }
 
+.kitchen-print-actions {
+  margin-top: 14px;
+  background: white;
+}
+.kitchen-print-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  background: #5c381e;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  text-decoration: none;
+  cursor: pointer;
+}
+@media screen and (max-width: 640px) {
+  .kitchen-print-actions { position: sticky; bottom: 0; }
+}
 .admin-modal-box:has(.kot-print-area) {
   box-sizing: border-box;
   width: min(420px, calc(100vw - 20px));

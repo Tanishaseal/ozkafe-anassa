@@ -30,6 +30,7 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
       for(const [width,height] of [[390,844],[1440,900]]){
         await page.setViewportSize({width,height});
         await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
+        if (width < 641) await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeInViewport();
         const modal = page.locator('.admin-modal-box');
         await modal.hover();
         await page.mouse.wheel(0,4000);
@@ -71,7 +72,7 @@ test('Android direct and preview printing hand off identical raster receipts', {
     await page.getByRole('button',{name:/Order History/}).click();
     const row = page.locator('tr').filter({hasText:order.orderNumber});
     await row.getByRole('button',{name:'Print Bill',exact:true}).click();
-    const handoff = page.getByRole('link',{name:'Open receipt in RawBT'});
+    const handoff = page.getByRole('link',{name:'Print Receipt',exact:true});
     await expect(handoff).toHaveAttribute('href',/^intent:base64,/, {timeout:15000});
     const direct = await handoff.getAttribute('href');
     const bytes = Buffer.from(direct.slice(14,direct.indexOf('#')),'base64');
@@ -87,7 +88,7 @@ test('Android direct and preview printing hand off identical raster receipts', {
     assert(bytes.subarray(10,offset).some(x=>x===255));
     await page.getByRole('button',{name:'Close Receipt'}).click();
     await row.getByRole('button',{name:'View Bill',exact:true}).click();
-    await page.getByRole('button',{name:'Print Receipt',exact:true}).click();
+    await expect(page.getByText(/Posiflow paper settings|Set up Bluetooth receipt printing/)).toHaveCount(0);
     await expect(handoff).toHaveAttribute('href',direct,{timeout:15000});
   } finally { await browser.close(); }
 });

@@ -1,6 +1,6 @@
 'use client';
 import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
-import { rawbtStore, receiptPrinterIntent } from '@/lib/thermalReceipt';
+import { receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 
@@ -80,6 +80,17 @@ export default function KitchenDashboard() {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [bluetoothBill, setBluetoothBill] = useState<{ order: Order; url: string } | null>(null);
   const [printError, setPrintError] = useState('');
+  const pendingReceipt = useRef<{ order: Order; element: HTMLElement; gst: number; result: Promise<string> } | null>(null);
+  const prepareReceipt = useCallback((order: Order, element: HTMLElement, gst: number) => {
+    const cached = pendingReceipt.current;
+    if (cached?.order === order && cached.element === element && cached.gst === gst) return cached.result;
+    const result = receiptPrinterIntent(element);
+    pendingReceipt.current = {order, element, gst, result};
+    void result.catch(() => {
+      if (pendingReceipt.current?.result === result) pendingReceipt.current = null;
+    });
+    return result;
+  }, []);
   function printBill(order: Order) {
     if (bluetoothBill?.order === order && printOrder === order) {
       window.location.assign(bluetoothBill.url);
@@ -176,8 +187,19 @@ export default function KitchenDashboard() {
   useEffect(() => {
     setBluetoothBill(null);
     setPrintError('');
-    if (!printOrder) setPrintRequested(false);
-  }, [printOrder, kitchenSettings.gstPercent]);
+    if (!printOrder) {
+      pendingReceipt.current = null;
+      setPrintRequested(false);
+      return;
+    }
+    const receipt = receiptRef.current;
+    if (!receipt || !/Android/i.test(navigator.userAgent)) return;
+    let active = true;
+    void prepareReceipt(printOrder, receipt, kitchenSettings.gstPercent)
+      .then(url => { if (active) setBluetoothBill({order: printOrder, url}); })
+      .catch(() => { /* A print tap can retry preparation. */ });
+    return () => { active = false; };
+  }, [printOrder, kitchenSettings.gstPercent, prepareReceipt]);
 
   useEffect(() => {
     const element = receiptRef.current;
@@ -185,14 +207,14 @@ export default function KitchenDashboard() {
     let cancelled = false;
     async function sendReceipt(order: Order, receipt: HTMLElement) {
       try {
-        await Promise.all([document.fonts.ready, ...Array.from(receipt.querySelectorAll('img'), img => img.decode())]);
-        if (cancelled) return;
         if (/Android/i.test(navigator.userAgent)) {
-          const url = await receiptPrinterIntent(receipt);
+          const url = await prepareReceipt(order, receipt, kitchenSettings.gstPercent);
           if (cancelled) return;
           setBluetoothBill({order, url});
           window.location.assign(url);
         } else {
+          await Promise.all([document.fonts.ready, ...Array.from(receipt.querySelectorAll('img'), img => img.decode())]);
+          if (cancelled) return;
           window.print();
         }
       } catch {
@@ -203,7 +225,7 @@ export default function KitchenDashboard() {
     }
     void sendReceipt(printOrder, element);
     return () => { cancelled = true; };
-  }, [printRequested, printOrder, kitchenSettings.gstPercent]);
+  }, [printRequested, printOrder, kitchenSettings.gstPercent, prepareReceipt]);
 
   useEffect(() => {
     fetchKitchenSettings();
@@ -1380,30 +1402,17 @@ export default function KitchenDashboard() {
               </div>
 
               {/* ACTION BUTTONS */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 14 }}>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    className="btn-solid"
-                    style={{ flex: 1, height: 40, background: '#5C381E', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}
-                    disabled={printRequested}
-                    onClick={() => printBill(printOrder)}
-                  >
+              <div className="kitchen-print-actions">
+                {bluetoothBill?.order === printOrder ? (
+                  <a className="btn-solid kitchen-print-button" href={bluetoothBill.url}>
+                    <Icon name="printer" /> Print Receipt
+                  </a>
+                ) : (
+                  <button type="button" className="btn-solid kitchen-print-button" disabled={printRequested} onClick={() => printBill(printOrder)}>
                     <Icon name="printer" /> {printRequested ? 'Preparing receipt…' : 'Print Receipt'}
                   </button>
-
-                </div>
-                {!/Android/i.test(navigator.userAgent) && <details><summary>Posiflow paper settings</summary><p>Select the Posiflow Wireless printer and 80 mm receipt roll in the print dialog. Use 100% scale and turn off browser headers and footers.</p></details>}
-                {printError && <div role="alert">{printError} <button type="button" onClick={() => window.print()}>Use system printer</button></div>}
-                {bluetoothBill?.order === printOrder && <a href={bluetoothBill.url}>Open receipt in RawBT</a>}
-                {/Android/i.test(navigator.userAgent) && (
-                  <details>
-                    <summary>Set up Bluetooth receipt printing</summary>
-                    <p>Use receipt mode and disconnect OpenLabel before printing. On each Android device, select your Posiflow Wireless printer in RawBT and choose the 80 mm roll profile (576 dots). Run a test print, then tap Print Receipt.</p>
-                    <a href={rawbtStore} target="_blank" rel="noreferrer">Install RawBT for Android</a>
-                    <button type="button" onClick={() => window.print()}>Use system printer</button>
-                  </details>
                 )}
-
+                {printError && <div role="alert">{printError} <button type="button" onClick={() => window.print()}>Use system printer</button></div>}
               </div>
             </div>
           </div>

@@ -1,5 +1,5 @@
 const rawbtPackage = 'ru.a402d.rawbtprinter';
-export const rawbtStore = 'https://play.google.com/store/apps/details?id=' + rawbtPackage;
+const rawbtStore = 'https://play.google.com/store/apps/details?id=' + rawbtPackage;
 
 // Posiflow Wireless: use a 72 mm printable area on the 80 mm roll profile (8 dots/mm).
 const dots = 576;
@@ -27,12 +27,17 @@ export function thermalReceiptIntent(canvas: HTMLCanvasElement) {
 }
 
 export async function receiptPrinterIntent(element: HTMLElement) {
-  const { default: render } = await import('html2canvas');
+  const [{ default: render }] = await Promise.all([
+    import('html2canvas'),
+    ...Array.from(element.querySelectorAll('img'), img => img.decode()),
+  ]);
   const width = parseFloat(getComputedStyle(element).width);
   const image = await render(element, {
     scale: dots / width,
     backgroundColor: '#fff',
     logging: false,
+    // Skip the board, order history and modal controls when cloning the page.
+    ignoreElements: node => document.body.contains(node) && !node.contains(element) && !element.contains(node),
     onclone(doc, receipt) {
       // A scrolled modal would clip the raster. Capture the receipt at its preview width.
       doc.body.append(receipt);
