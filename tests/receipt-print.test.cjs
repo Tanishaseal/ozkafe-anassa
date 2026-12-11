@@ -3,27 +3,6 @@ const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium,expect}=require('@playwright/test');
 const baseURL=process.env.TEST_BASE_URL||'http://localhost:3101';
-test('Android Bluetooth handoff contains receipt lines and totals for the local RawBT driver', () => {
-  const fs = require('node:fs');
-  const ts = require('typescript');
-  const load = name => {
-    const source = fs.readFileSync('src/lib/' + name + '.ts', 'utf8');
-    const code = ts.transpileModule(source, {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText;
-    const exports = {};
-    new Function('require','exports',code)(path => load(path.slice(2)), exports);
-    return exports;
-  };
-  const {thermalReceiptIntent} = load('thermalReceipt');
-  const order = {orderNumber:'T-42',createdAt:0,subtotal:100,discountPercent:10,taxAmount:4.5,total:94.5,
-    items:[{name:'Café Latte',quantity:2,price:50}],isPaid:false,specialInstructions:'Payment method: Cash'};
-  const intent = thermalReceiptIntent(order,5);
-  assert.match(intent, /#Intent;scheme=rawbt;package=ru\.a402d\.rawbtprinter;/);
-  const text = Buffer.from(intent.slice('intent:base64,'.length,intent.indexOf('#')), 'base64').toString('ascii');
-  assert(text.includes('\nCASH\n'));
-  assert(!text.includes('UNPAID'));
-  for (const line of ['T-42','Cafe Latte','2 x 50.00 = 100.00','Discount 10%: -10.00','Payment: Cash','TOTAL INR 94.50']) assert(text.includes(line));
-  assert.equal(thermalReceiptIntent({...order,items:[{name:'চা',quantity:1,price:10}]},5),null);
-});
 if(!baseURL.startsWith('http://localhost:'))throw Error('Local-only receipt tests');
 
 test('Kitchen print PDF includes every receipt row and total outside modal clipping', {timeout:90000}, async()=>{
@@ -32,13 +11,22 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
     const ctx=await browser.newContext({baseURL});
     assert((await ctx.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
     const page=await ctx.newPage();
+    await page.addInitScript(() => {
+      window.print = () => { window.lastPrintedBill = document.querySelector('.kot-print-area')?.outerHTML; };
+    });
     for(const count of [2,35]){
       const response=await ctx.request.post('/api/orders',{data:{action:'kitchen_custom_order',customerName:'Print Test',items:Array.from({length:count},(_,i)=>({id:'print-'+i,name:'Receipt dish '+(i+1),price:100,quantity:1})),subtotal:count*100,taxAmount:count*5,total:count*105,isPaid:true}});
       assert(response.ok(),await response.text());
       const {order}=await response.json();
       await page.goto('/kitchen');
       await page.getByRole('button',{name:/Order History/}).click();
-      await page.locator('tr').filter({hasText:order.orderNumber}).getByRole('button',{name:'View Bill',exact:true}).click();
+      const row = page.locator('tr').filter({hasText:order.orderNumber});
+      await row.getByRole('button',{name:'Print Bill',exact:true}).click();
+      await page.waitForFunction(() => Boolean(window.lastPrintedBill));
+      const direct = await page.evaluate(() => window.lastPrintedBill);
+      await page.getByRole('button',{name:'Close Receipt'}).click();
+      await row.getByRole('button',{name:'View Bill',exact:true}).click();
+      assert.equal(await page.locator('.kot-print-area').evaluate(el=>el.outerHTML), direct);
       for(const [width,height] of [[390,844],[1440,900]]){
         await page.setViewportSize({width,height});
         await expect(page.getByRole('button',{name:'Print Receipt',exact:true})).toBeVisible();
@@ -64,4 +52,41 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
       await page.getByRole('button',{name:'Close Receipt',exact:true}).click();
     }
   }finally{await browser.close();}
+});
+
+test('Android direct and preview printing hand off identical raster receipts', {timeout:90000}, async () => {
+  const browser = await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try {
+    const ctx = await browser.newContext({baseURL,userAgent:'Mozilla/5.0 (Linux; Android 13) Chrome/120 Mobile', viewport:{width:360,height:640}});
+    assert((await ctx.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
+    const response = await ctx.request.post('/api/orders',{data:{
+      action:'kitchen_custom_order', customerName:'Bluetooth Test',
+      items:[{id:'test-tea',name:'চা',quantity:2,price:50}], subtotal:100,taxAmount:5,total:105,isPaid:true,
+    }});
+    assert(response.ok(),await response.text());
+    const {order} = await response.json();
+    const page = await ctx.newPage();
+    await page.goto('/kitchen');
+    await page.getByRole('button',{name:/Order History/}).click();
+    const row = page.locator('tr').filter({hasText:order.orderNumber});
+    await row.getByRole('button',{name:'Print Bill',exact:true}).click();
+    const handoff = page.getByRole('link',{name:'Open receipt in RawBT'});
+    await expect(handoff).toHaveAttribute('href',/^intent:base64,/, {timeout:15000});
+    const direct = await handoff.getAttribute('href');
+    const bytes = Buffer.from(direct.slice(14,direct.indexOf('#')),'base64');
+    let offset = 2, rows = 0;
+    while (bytes[offset] === 29) {
+      assert.deepEqual([...bytes.subarray(offset,offset+5)], [29,118,48,0,48]);
+      const height = bytes.readUInt16LE(offset+6);
+      rows += height;
+      offset += 8 + height * 48;
+    }
+    assert.equal(bytes.length,offset+3);
+    assert(rows > 200);
+    assert(bytes.subarray(10,offset).some(x=>x===255));
+    await page.getByRole('button',{name:'Close Receipt'}).click();
+    await row.getByRole('button',{name:'View Bill',exact:true}).click();
+    await page.getByRole('button',{name:'Print Receipt',exact:true}).click();
+    await expect(handoff).toHaveAttribute('href',direct,{timeout:15000});
+  } finally { await browser.close(); }
 });

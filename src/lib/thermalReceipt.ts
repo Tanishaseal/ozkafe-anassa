@@ -1,36 +1,48 @@
-import type { Order } from './types';
-import { paymentModeLabel, receiptPaymentLabel } from './paymentMode';
-import { roundMoney } from './pricing';
-
 const rawbtPackage = 'ru.a402d.rawbtprinter';
 export const rawbtStore = 'https://play.google.com/store/apps/details?id=' + rawbtPackage;
 
-export function thermalReceiptIntent(order: Order, gstPercent: number) {
-  const money = (amount: number) => amount.toFixed(2);
-  const tax = order.taxAmount ?? 0;
-  const cgst = roundMoney(tax / 2);
-  const subtotal = order.subtotal || order.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
-  const date = new Date(order.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: true });
-  const lines = ['OZKAFE ANASSA', 'Order: ' + order.orderNumber, date,
-    receiptPaymentLabel(order).replace(' · ', ' - '),
-    'Payment: ' + paymentModeLabel(order), 'Amounts in INR', '--------------------------------'];
-  for (const item of order.items) {
-    lines.push(item.selectedSize && item.selectedSize !== 'Regular' ? item.name + ' (' + item.selectedSize + ')' : item.name);
-    lines.push(item.quantity + ' x ' + money(item.price) + ' = ' + money(item.quantity * item.price));
+// 384 printable dots on the kitchen's 58 mm thermal printer.
+const dots = 384;
+export function thermalReceiptIntent(canvas: HTMLCanvasElement) {
+  const context = canvas.getContext('2d');
+  if (!context || canvas.width !== dots || !canvas.height) throw new Error('Invalid receipt image');
+  const chunks = ['\x1b@'];
+  const stride = dots / 8;
+  for (let top = 0; top < canvas.height; top += 128) {
+    const rows = Math.min(128, canvas.height - top);
+    const pixels = context.getImageData(0, top, dots, rows).data;
+    const bytes = new Uint8Array(stride * rows);
+    for (let pixel = 0; pixel < dots * rows; pixel++) {
+      const offset = pixel * 4;
+      const gray = pixels[offset] * 0.299 + pixels[offset + 1] * 0.587 + pixels[offset + 2] * 0.114;
+      if (gray < 174) bytes[pixel >> 3] |= 128 >> (pixel % 8);
+    }
+    chunks.push('\x1dv0\x00', String.fromCharCode(stride, 0, rows, 0), String.fromCharCode(...bytes));
   }
-  lines.push('--------------------------------', 'Subtotal: ' + money(subtotal));
-  if (order.discountPercent) lines.push('Discount ' + order.discountPercent + '%: -' + money(roundMoney(subtotal * order.discountPercent / 100)));
-  lines.push('CGST ' + gstPercent / 2 + '%: ' + money(cgst), 'SGST ' + gstPercent / 2 + '%: ' + money(roundMoney(tax - cgst)),
-    'Total GST: ' + money(tax), 'TOTAL INR ' + money(order.total), 'Thank you for visiting OZKAFE!');
-
-  // Most 58 mm receipt printers start in a single-byte code page. Strip control
-  // bytes from item descriptions before adding the printer's own commands.
-  const printable = lines.map(line => line.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
-    .replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
-    .replace(/[\s\p{Cc}]/gu, ' ')).join('\n');
-  // Use the native printer driver for scripts outside the printer's text font.
-  if (/[^\x20-\x7e\n]/.test(printable)) return null;
-  const data = btoa('\x1b@' + printable + '\n\n\n');
+  chunks.push('\n\n\n');
+  const data = btoa(chunks.join(''));
+  if (data.length > 650000) throw new Error('Receipt exceeds the Android handoff size');
   return 'intent:base64,' + data + '#Intent;scheme=rawbt;package=' + rawbtPackage +
     ';S.browser_fallback_url=' + encodeURIComponent(rawbtStore) + ';end;';
+}
+
+export async function receiptPrinterIntent(element: HTMLElement) {
+  const { default: render } = await import('html2canvas');
+  const width = parseFloat(getComputedStyle(element).width);
+  const image = await render(element, {
+    scale: dots / width,
+    backgroundColor: '#fff',
+    logging: false,
+    onclone(doc, receipt) {
+      // A scrolled modal would clip the raster. Capture the receipt at its preview width.
+      doc.body.append(receipt);
+      receipt.style.cssText += ';position:absolute;top:0;left:0;margin:0;width:' + width + 'px';
+    },
+  });
+  // html2canvas rounds fractional CSS widths down. Normalize to whole printer bytes.
+  const canvas = document.createElement('canvas');
+  canvas.width = dots;
+  canvas.height = image.height;
+  canvas.getContext('2d')!.drawImage(image, 0, 0, dots, image.height);
+  return thermalReceiptIntent(canvas);
 }

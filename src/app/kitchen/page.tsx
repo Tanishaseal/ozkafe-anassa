@@ -1,6 +1,6 @@
 'use client';
 import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
-import { rawbtStore, thermalReceiptIntent } from '@/lib/thermalReceipt';
+import { rawbtStore, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 
@@ -77,16 +77,17 @@ export default function KitchenDashboard() {
   });
   const [printOrder, setPrintOrder] = useState<Order | null>(null);
   const [printRequested, setPrintRequested] = useState(false);
+  const receiptRef = useRef<HTMLDivElement>(null);
+  const [bluetoothBill, setBluetoothBill] = useState<{ order: Order; url: string } | null>(null);
+  const [printError, setPrintError] = useState('');
   function printBill(order: Order) {
-    setPrintOrder(order);
-    const intent = /Android/i.test(navigator.userAgent) && thermalReceiptIntent(order, order.christmasOffer ? 5 : kitchenSettings.gstPercent);
-    if (intent) {
-      window.location.assign(intent);
-    } else if (order === printOrder) {
-      window.print();
-    } else {
-      setPrintRequested(true);
+    if (bluetoothBill?.order === order && printOrder === order) {
+      window.location.assign(bluetoothBill.url);
+      return;
     }
+    setPrintError('');
+    setPrintOrder(order);
+    setPrintRequested(true);
   }
   const [confirmingPrintId, setConfirmingPrintId] = useState<string | null>(null);
   const confirmPrinted = async (order: Order) => {
@@ -101,11 +102,7 @@ export default function KitchenDashboard() {
     } catch (error) { alert(error instanceof Error ? error.message : 'Print confirmation failed.'); }
     finally { setConfirmingPrintId(null); }
   };
-  useEffect(() => {
-    if (!printRequested || !printOrder) return;
-    const timer = setTimeout(() => {setPrintRequested(false); window.print();}, 250);
-    return () => clearTimeout(timer);
-  }, [printRequested, printOrder]);
+
   const audioContextRef = useRef<AudioContext | null>(null);
   const ordersInitializedRef = useRef(false);
   const previousOrderIdsRef = useRef<Set<string>>(new Set());
@@ -176,7 +173,38 @@ export default function KitchenDashboard() {
     }
   };
 
-  // Check persistent kitchen session on mount (do NOT lock on refresh!)
+  useEffect(() => {
+    setBluetoothBill(null);
+    setPrintError('');
+    if (!printOrder) setPrintRequested(false);
+  }, [printOrder, kitchenSettings.gstPercent]);
+
+  useEffect(() => {
+    const element = receiptRef.current;
+    if (!printRequested || !printOrder || !element) return;
+    let cancelled = false;
+    async function sendReceipt(order: Order, receipt: HTMLElement) {
+      try {
+        await Promise.all([document.fonts.ready, ...Array.from(receipt.querySelectorAll('img'), img => img.decode())]);
+        if (cancelled) return;
+        if (/Android/i.test(navigator.userAgent)) {
+          const url = await receiptPrinterIntent(receipt);
+          if (cancelled) return;
+          setBluetoothBill({order, url});
+          window.location.assign(url);
+        } else {
+          window.print();
+        }
+      } catch {
+        if (!cancelled) setPrintError('Could not prepare this receipt. Try again or choose a system printer.');
+      } finally {
+        if (!cancelled) setPrintRequested(false);
+      }
+    }
+    void sendReceipt(printOrder, element);
+    return () => { cancelled = true; };
+  }, [printRequested, printOrder, kitchenSettings.gstPercent]);
+
   useEffect(() => {
     fetchKitchenSettings();
 
@@ -1256,6 +1284,7 @@ export default function KitchenDashboard() {
               </button>
 
               <div
+                ref={receiptRef}
                 className="kot-print-area"
                 style={{
                   fontFamily: 'var(--font-mono), monospace',
@@ -1356,12 +1385,15 @@ export default function KitchenDashboard() {
                   <button
                     className="btn-solid"
                     style={{ flex: 1, height: 40, background: '#5C381E', color: '#fff', border: 'none', borderRadius: 8, fontWeight: 700, cursor: 'pointer', fontSize: 13 }}
+                    disabled={printRequested}
                     onClick={() => printBill(printOrder)}
                   >
-                    <Icon name="printer" /> Print Receipt
+                    <Icon name="printer" /> {printRequested ? 'Preparing receipt…' : 'Print Receipt'}
                   </button>
 
                 </div>
+                {printError && <div role="alert">{printError} <button type="button" onClick={() => window.print()}>Use system printer</button></div>}
+                {bluetoothBill?.order === printOrder && <a href={bluetoothBill.url}>Open receipt in RawBT</a>}
                 {/Android/i.test(navigator.userAgent) && (
                   <details>
                     <summary>Set up Bluetooth receipt printing</summary>
