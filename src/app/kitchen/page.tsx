@@ -1,6 +1,6 @@
 'use client';
 import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
-import { receiptPrinterIntent } from '@/lib/thermalReceipt';
+import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 
@@ -1392,7 +1392,7 @@ export default function KitchenDashboard() {
 
                 {/* THANK YOU MSG */}
                 <div style={{ textAlign: 'center', fontSize: 11, fontWeight: 700, color: '#1C1917', padding: '8px 0 12px', breakInside: 'avoid', borderTop: '1.5px dashed #78716C' }}>
-                  Thank You For Visiting OZKAFE ANASSA!
+                  <span data-receipt-footer-text>{receiptFooter}</span>
                 </div>
               </div>
 

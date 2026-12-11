@@ -90,7 +90,10 @@ test('Android direct and preview printing hand off identical raster receipts', {
       rows += height;
       offset += 8 + height * 72;
     }
-    assert.deepEqual([...bytes.subarray(offset)], [27,74,144]);
+    const footer = 'Thank You For Visiting OZKAFE ANASSA!';
+    await expect(page.locator('[data-receipt-footer-text]')).toHaveText(footer);
+    assert.equal(bytes.subarray(offset).toString('latin1'),
+      '\x1ba\x01\x1bE\x01' + footer + '\n\x1bE\x00\x1ba\x00\x1bJ\x90');
     assert(rows > 200);
     assert(bytes.subarray(10,offset).some(x=>x===255));
     await page.getByRole('button',{name:'Close Receipt'}).click();
