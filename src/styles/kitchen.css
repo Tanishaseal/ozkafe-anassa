@@ -1158,8 +1158,9 @@
   }
   .kot-print-area {
     position: static !important;
-    width: 370px !important;
-    zoom: 0.49;
+    /* Preserve preview proportions at 72 mm on the selected driver roll. */
+    width: 96mm !important;
+    zoom: 0.75;
     max-width: 100% !important;
     box-sizing: border-box;
     margin: 0 !important;

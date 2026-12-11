@@ -37,12 +37,13 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
         await page.emulateMedia({media:'print'});
         const geometry=await page.locator('.kot-print-area').evaluate(el=>{
           const clipped=[];for(let p=el.parentElement;p;p=p.parentElement){const c=getComputedStyle(p);if(['hidden','auto','scroll','clip'].includes(c.overflowY)||c.position==='fixed')clipped.push(p.className||p.tagName);}
-          return {top:el.getBoundingClientRect().top,clipped};
+          return {top:el.getBoundingClientRect().top,width:el.getBoundingClientRect().width,clipped};
         });
         assert.deepEqual(geometry.clipped,[]);
+        assert(Math.abs(geometry.width * 25.4 / 96 - 72) < 0.1, 'Receipt prints 72 mm wide');
         assert(geometry.top<20,'Receipt starts at page top');
         const file=`scratch/receipt-${count}-${width}.pdf`;
-        await page.pdf({path:file,format:'A4',printBackground:true,margin:{top:'5mm',bottom:'5mm',left:'5mm',right:'5mm'}});
+        await page.pdf({path:file,width:'80mm',height:'297mm',printBackground:true,margin:{top:'5mm',bottom:'5mm',left:'4mm',right:'4mm'}});
         const text=execFileSync('pdftotext',[file,'-'],{encoding:'utf8'});
         for(let i=1;i<=count;i++)assert(text.includes('Receipt dish '+i),'Missing dish '+i);
         assert(text.includes('TOTAL'));assert(text.includes((count*105).toFixed(2)));
@@ -76,10 +77,10 @@ test('Android direct and preview printing hand off identical raster receipts', {
     const bytes = Buffer.from(direct.slice(14,direct.indexOf('#')),'base64');
     let offset = 2, rows = 0;
     while (bytes[offset] === 29) {
-      assert.deepEqual([...bytes.subarray(offset,offset+5)], [29,118,48,0,48]);
+      assert.deepEqual([...bytes.subarray(offset,offset+5)], [29,118,48,0,72]);
       const height = bytes.readUInt16LE(offset+6);
       rows += height;
-      offset += 8 + height * 48;
+      offset += 8 + height * 72;
     }
     assert.equal(bytes.length,offset+3);
     assert(rows > 200);

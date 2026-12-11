@@ -1392,12 +1392,13 @@ export default function KitchenDashboard() {
                   </button>
 
                 </div>
+                {!/Android/i.test(navigator.userAgent) && <details><summary>Posiflow paper settings</summary><p>Select the Posiflow Wireless printer and 80 mm receipt roll in the print dialog. Use 100% scale and turn off browser headers and footers.</p></details>}
                 {printError && <div role="alert">{printError} <button type="button" onClick={() => window.print()}>Use system printer</button></div>}
                 {bluetoothBill?.order === printOrder && <a href={bluetoothBill.url}>Open receipt in RawBT</a>}
                 {/Android/i.test(navigator.userAgent) && (
                   <details>
                     <summary>Set up Bluetooth receipt printing</summary>
-                    <p>Disconnect the printer in OpenLabel and use receipt mode. In RawBT, select Bluetooth, choose your Seznik printer, and run a test print. Then tap Print Receipt.</p>
+                    <p>Use receipt mode and disconnect OpenLabel before printing. On each Android device, select your Posiflow Wireless printer in RawBT and choose the 80 mm roll profile (576 dots). Run a test print, then tap Print Receipt.</p>
                     <a href={rawbtStore} target="_blank" rel="noreferrer">Install RawBT for Android</a>
                     <button type="button" onClick={() => window.print()}>Use system printer</button>
                   </details>

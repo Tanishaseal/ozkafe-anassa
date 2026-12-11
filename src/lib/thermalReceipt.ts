@@ -1,8 +1,8 @@
 const rawbtPackage = 'ru.a402d.rawbtprinter';
 export const rawbtStore = 'https://play.google.com/store/apps/details?id=' + rawbtPackage;
 
-// 384 printable dots on the kitchen's 58 mm thermal printer.
-const dots = 384;
+// Posiflow Wireless: use a 72 mm printable area on the 80 mm roll profile (8 dots/mm).
+const dots = 576;
 export function thermalReceiptIntent(canvas: HTMLCanvasElement) {
   const context = canvas.getContext('2d');
   if (!context || canvas.width !== dots || !canvas.height) throw new Error('Invalid receipt image');
