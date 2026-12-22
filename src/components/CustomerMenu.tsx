@@ -14,6 +14,23 @@ import photoLayout from '@/data/menu-photo-layout.json';
 import { Category, MenuItem, MenuAddon, CartItem, Order, CafeSettings } from '@/lib/types';
 import { logActionError, logActionSuccess } from '@/lib/clientLog';
 
+// For visible dishes, fall back to the source if the image optimizer stalls.
+function DishPhoto({ nearby, ...props }: React.ComponentProps<typeof Image> & { nearby: boolean }) {
+  const [state, setState] = useState<'optimized' | 'original' | 'failed'>('optimized');
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    if (!nearby || state !== 'optimized') return;
+    const timer = window.setTimeout(() => {
+      if (ref.current && !ref.current.naturalWidth) setState('original');
+    }, 4000);
+    return () => window.clearTimeout(timer);
+  }, [nearby, state]);
+  if (state === 'failed') return <span style={{ fontSize: 10, overflowWrap: 'anywhere' }}>{props.alt}</span>;
+  return <Image {...props} alt={props.alt} ref={ref} key={state}
+    loading={nearby ? 'eager' : 'lazy'} unoptimized={state === 'original'}
+    onError={() => setState(state === 'optimized' ? 'original' : 'failed')} />;
+}
+
 function cartQuantity(cart: Record<string, CartItem>, id: string) {
   return Object.values(cart).reduce((sum, item) => sum + (item.id === id ? item.quantity : 0), 0);
 }
@@ -310,7 +327,7 @@ export default function CustomerMenu({
         });
         if (initialKey) queryParams.set('key', initialKey);
 
-        const res = await fetch(`/api/tables?${queryParams.toString()}`);
+        const res = await fetch(`/api/tables?${queryParams.toString()}`, { signal: AbortSignal.timeout(10000) });
         if (res.ok) {
           const data = await res.json();
           setIsTableVerified(Boolean(data.isVerified));
@@ -369,7 +386,7 @@ export default function CustomerMenu({
     isFetchingOrdersRef.current = true;
     try {
       const params = new URLSearchParams({ table: tbl });
-      const res = await fetch(`/api/orders?${params}`, { cache: 'no-store' });
+      const res = await fetch(`/api/orders?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
       if (res.ok) {
         const data: Order[] = await res.json();
         if (Array.isArray(data)) {
@@ -389,13 +406,20 @@ export default function CustomerMenu({
     }
   };
 
-  // Re-sync menu updates (e.g. stock availability changes in real-time, relaxed to 40s to prevent spamming)
+  // Keep a single request per feed and skip renders for unchanged snapshots.
   useEffect(() => {
+    let busy = false;
+    let previous = '';
     const interval = setInterval(async () => {
+      if (busy || document.hidden) return;
+      busy = true;
       try {
-        const res = await fetch('/api/menu');
+        const res = await fetch('/api/menu', { signal: AbortSignal.timeout(10000) });
         if (res.ok) {
-          const data = await res.json();
+          const snapshot = await res.text();
+          if (snapshot === previous) return;
+          const data = JSON.parse(snapshot);
+          previous = snapshot;
           if (Array.isArray(data.categories)) setCategories(data.categories);
           if (data.items) {
             const selectedIndex = data.items.findIndex((i: MenuItem) => i.id === activeItemIdRef.current);
@@ -424,26 +448,33 @@ export default function CustomerMenu({
           }
         }
       } catch {
-        // silent fail
-      }
+        // Keep the last good menu until the next poll.
+      } finally { busy = false; }
     }, 5000);
     return () => clearInterval(interval);
   }, []);
 
-  // Real-time synchronization of Cafe Settings from server (relaxed to 60s)
+  // Settings include checkout rules beyond those returned by the menu.
   useEffect(() => {
+    let busy = false;
+    let previous = '';
     const syncSettings = async () => {
+      if (busy || document.hidden) return;
+      busy = true;
       try {
-        const res = await fetch('/api/settings');
+        const res = await fetch('/api/settings', { signal: AbortSignal.timeout(10000) });
         if (res.ok) {
-          const data = await res.json();
+          const snapshot = await res.text();
+          if (snapshot === previous) return;
+          const data = JSON.parse(snapshot);
+          previous = snapshot;
           if (data.settings) {
             setSettings((prev) => ({ ...prev, ...data.settings }));
           }
         }
       } catch {
-        // silent fail
-      }
+        // Keep the last good settings until the next poll.
+      } finally { busy = false; }
     };
 
     const interval = setInterval(syncSettings, 5000);
@@ -945,7 +976,7 @@ export default function CustomerMenu({
             table: String(initialTable),
             _t: String(Date.now()),
           });
-          const checkRes = await fetch(`/api/orders?${checkParams.toString()}`);
+          const checkRes = await fetch(`/api/orders?${checkParams.toString()}`, { signal: AbortSignal.timeout(10000) });
           if (checkRes.ok) {
             const recentOrders: Order[] = await checkRes.json();
             const matched = recentOrders.find((o) =>
@@ -1276,13 +1307,12 @@ export default function CustomerMenu({
         <div className="hero-slider">
           {activeItem && (
             <div className="hero-slide-item" ref={heroImageRef}>
-              <Image
+              <DishPhoto key={activeItem.img} nearby fetchPriority="high"
                 src={activeItem.img}
                 alt={activeItem.name}
                 width={(photoLayout as Record<string, { width: number; height: number }>)[activeItem.img]?.width || 1200}
                 height={(photoLayout as Record<string, { width: number; height: number }>)[activeItem.img]?.height || 1200}
                 sizes="(max-width: 396px) calc(100vw - 36px), 360px"
-                preload
                 style={{
                   filter: (activeItem.isAvailable && (typeof activeItem.stock !== 'number' || activeItem.stock > 0)) ? 'none' : 'grayscale(80%) brightness(0.7)',
                 }}
@@ -1319,7 +1349,7 @@ export default function CustomerMenu({
               onClick={() => handleSelectItem(idx)}
               title={item.name}
             >
-              <Image
+              <DishPhoto key={item.img} nearby={Math.abs(idx - activeItemIdx) <= 4}
                 src={item.img}
                 alt={item.name}
                 width={58}

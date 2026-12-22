@@ -19,9 +19,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const categoryId = searchParams.get('category') || undefined;
 
+    const menu = getMenuItems(categoryId);
     const [categories, items, addons, settings] = await Promise.all([
-      getCategories(),
-      getMenuItems(categoryId),
+      getCategories(categoryId ? undefined : menu),
+      menu,
       getAddons(),
       getCafeSettings(),
     ]);

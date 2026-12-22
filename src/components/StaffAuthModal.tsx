@@ -42,7 +42,7 @@ export default function StaffAuthModal({
     try {
       const email = identifier.trim();
       const res = await fetch(`/api/${consoleType}/auth`, {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(15000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({email, password}),
       });

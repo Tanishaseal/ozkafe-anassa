@@ -159,7 +159,7 @@ export function broadcastOrder(order: Order) {
 // ──────────────────────────────────────────
 // CATEGORIES
 // ──────────────────────────────────────────
-export async function getCategories(): Promise<Category[]> {
+export async function getCategories(menu?: Promise<MenuItem[]>): Promise<Category[]> {
   assertStorageConfigured();
   return fetchWithCache('categories_all', async () => {
     if (isSupabaseConfigured && supabaseServer) {
@@ -170,7 +170,7 @@ export async function getCategories(): Promise<Category[]> {
           .order('sort_order', { ascending: true }).throwOnError();
         if (!error && data) {
           // Count items per category
-          const items = await getMenuItems();
+          const items = await (menu ?? getMenuItems());
           const counts: Record<string, number> = {};
           items.forEach((it) => {
             counts[it.categoryId] = (counts[it.categoryId] || 0) + 1;
@@ -195,7 +195,7 @@ export async function getCategories(): Promise<Category[]> {
     }
 
     // Count items per category
-    const items = await getMenuItems();
+    const items = await (menu ?? getMenuItems());
     const counts: Record<string, number> = {};
     items.forEach((it) => {
       counts[it.categoryId] = (counts[it.categoryId] || 0) + 1;

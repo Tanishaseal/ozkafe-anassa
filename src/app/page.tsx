@@ -12,9 +12,10 @@ export default async function Page({ searchParams }: PageProps) {
   const table = params?.table || 'Takeaway';
   const key = params?.key;
 
+  const menu = getMenuItems();
   const [categories, items, addons, settings] = await Promise.all([
-    getCategories(),
-    getMenuItems(),
+    getCategories(menu),
+    menu,
     getAddons(),
     getCafeSettings(),
   ]);

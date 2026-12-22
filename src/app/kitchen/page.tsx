@@ -168,7 +168,7 @@ export default function KitchenDashboard() {
 
   const fetchKitchenSettings = async () => {
     try {
-      const res = await fetch('/api/settings');
+      const res = await fetch('/api/settings', { signal: AbortSignal.timeout(10000) });
       if (res.ok) {
         const data = await res.json();
         if (data.settings) {
@@ -233,6 +233,7 @@ export default function KitchenDashboard() {
 
     // Verify session with server using Bearer token or cookie
     fetch(`/api/kitchen/auth?_t=${Date.now()}`, {
+        signal: AbortSignal.timeout(10000),
       headers: getKitchenAuthHeaders(),
     })
       .then(async (res) => {
@@ -287,6 +288,7 @@ export default function KitchenDashboard() {
 
     try {
       const res = await fetch(`/api/orders?status=active&_t=${Date.now()}`, {
+        signal: AbortSignal.timeout(10000),
         headers: getKitchenAuthHeaders(),
       });
       if (res.status === 401) {
@@ -334,6 +336,7 @@ export default function KitchenDashboard() {
 
     try {
       const res = await fetch(`/api/orders?history=true&_t=${Date.now()}`, {
+        signal: AbortSignal.timeout(10000),
         headers: getKitchenAuthHeaders(),
       });
       if (res.ok) {
@@ -359,6 +362,7 @@ export default function KitchenDashboard() {
   const fetchMenuItems = useCallback(async () => {
     try {
       const res = await fetch('/api/menu', {
+        signal: AbortSignal.timeout(10000),
         headers: getKitchenAuthHeaders(),
       });
       if (res.ok) {
@@ -637,7 +641,7 @@ export default function KitchenDashboard() {
     if (!isAuthenticated) return;
 
     fetchOrders();
-    fetchHistoryOrders();
+    if (kitchenViewModeRef.current === 'history') fetchHistoryOrders();
 
     // 1. Server-Sent Events (SSE) Stream with debouncing to prevent event spam
     let eventSource: EventSource | null = null;
@@ -661,12 +665,12 @@ export default function KitchenDashboard() {
       console.warn('SSE connection failed, using smart poll:', err);
     }
 
-    // 2. Smart Polling: active orders every 5s; history polled only when on History tab (every 12s)
+    // 2. Smart Polling: active orders every 5s; history polled only when on History tab (every 10s)
     let pollTick = 0;
     const interval = setInterval(() => {
       fetchOrders();
       pollTick++;
-      if (pollTick % 2 === 0) {
+      if (pollTick % 2 === 0 && kitchenViewModeRef.current === 'history') {
         fetchHistoryOrders(false);
       }
     }, 5000);
@@ -717,8 +721,7 @@ export default function KitchenDashboard() {
           setCurrentUser(user);
           setIsAuthenticated(true);
           setStaffName(user.name);
-          fetchOrders();
-          fetchHistoryOrders();
+
         }}
       />
     );

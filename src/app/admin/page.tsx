@@ -270,41 +270,44 @@ export default function AdminPage() {
       setAdminRefreshSuccess(false);
     }
     try {
-      const [adminRes, menuRes, ordersRes] = await Promise.all([
-        fetch('/api/admin', { headers: getAdminAuthHeaders() }),
-        fetch('/api/menu', { headers: getAdminAuthHeaders() }),
-        fetch(owner ? '/api/orders?all=true' : '/api/orders?status=active', { headers: getAdminAuthHeaders() }),
-      ]);
-
-      if (generation !== sessionGeneration.current) return;
-      if (adminRes.status === 401) {
-        setIsAuthenticated(false);
-        return;
-      }
-
-      if (adminRes.ok) {
-        const adminData = await adminRes.json();
+      // Apply each feed as it arrives so a slow statistics query cannot block orders.
+      const refresh = async (url: string, apply: (res: Response) => Promise<void>) => {
+        const res = await fetch(url, { headers: getAdminAuthHeaders(), signal: AbortSignal.timeout(10000) });
         if (generation !== sessionGeneration.current) return;
-        if (adminData.stats) setStats(adminData.stats);
-        if (adminData.settings) setSettings(prev => ({...prev,...adminData.settings}));
-        if (adminData.staff) setStaff(adminData.staff);
-        if (adminData.database) setDbStatus(adminData.database);
-      }
-
-      if (menuRes.ok) {
-        const menuData = await menuRes.json();
-        if (menuData.categories) setCategories(menuData.categories);
-        if (menuData.items) setMenuItems(menuData.items);
-      }
-
-      if (ordersRes.ok) {
-        const ordersData = await ordersRes.json();
-        if (generation !== sessionGeneration.current) return;
-        if (Array.isArray(ordersData)) {
-          setOrders(ordersData.filter((order: Order) => !order.isDeleted && !deletedOrderIdsRef.current.has(order.id)));
+        if (res.status === 401) {
+          sessionGeneration.current++;
+          setIsAuthenticated(false);
+          return;
         }
-      }
-
+        if (!res.ok) throw Error('Refresh failed: ' + res.status);
+        await apply(res);
+      };
+      const results = await Promise.allSettled([
+        refresh('/api/admin', async res => {
+          const adminData = await res.json();
+          if (generation !== sessionGeneration.current) return;
+          if (adminData.stats) setStats(adminData.stats);
+          if (adminData.settings) setSettings(prev => ({...prev,...adminData.settings}));
+          if (adminData.staff) setStaff(adminData.staff);
+          if (adminData.database) setDbStatus(adminData.database);
+        }),
+        refresh('/api/menu', async res => {
+          const menuData = await res.json();
+          if (generation !== sessionGeneration.current) return;
+          if (menuData.categories) setCategories(menuData.categories);
+          if (menuData.items) setMenuItems(menuData.items);
+        }),
+        refresh(owner ? '/api/orders?all=true' : '/api/orders?status=active', async res => {
+          const ordersData = await res.json();
+          if (generation !== sessionGeneration.current) return;
+          if (Array.isArray(ordersData)) {
+            setOrders(ordersData.filter((order: Order) => !order.isDeleted && !deletedOrderIdsRef.current.has(order.id)));
+          }
+        }),
+      ]);
+      if (generation !== sessionGeneration.current) return;
+      const failed = results.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
       if (isManual) {
         setAdminRefreshSuccess(true);
         setAdminRefreshCooldown(3);
@@ -325,6 +328,7 @@ export default function AdminPage() {
     const controller = new AbortController();
     const { signal } = controller;
     setAuditStatus('loading');
+    const timer = window.setTimeout(() => { controller.abort(); setAuditStatus('error'); }, 10000);
     const query = auditActorFilter === 'all' ? '' : '?actor=' + encodeURIComponent(auditActorFilter);
     fetch('/api/audit-logs' + query, { headers: getAdminAuthHeaders(), cache: 'no-store', signal })
       .then(async res => {
@@ -337,15 +341,15 @@ export default function AdminPage() {
       })
       .catch(() => {
         if (!signal.aborted) setAuditStatus('error');
-      });
-    return () => controller.abort();
+      }).finally(() => window.clearTimeout(timer));
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [activeTab, auditActorFilter, auditRefresh, isAuthenticated, owner]);
 
   const fetchTables = async () => {
     if (isFetchingTablesRef.current) return;
     isFetchingTablesRef.current = true;
     try {
-      const res = await fetch('/api/tables', { headers: getAdminAuthHeaders() });
+      const res = await fetch('/api/tables', { signal: AbortSignal.timeout(10000), headers: getAdminAuthHeaders() });
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) setTablesList(data);
@@ -402,6 +406,7 @@ export default function AdminPage() {
   // Check persistent admin session on mount (do NOT lock on refresh!)
   useEffect(() => {
     fetch(`/api/admin/auth?_t=${Date.now()}`, {
+      signal: AbortSignal.timeout(10000),
       headers: getAdminAuthHeaders(),
     })
       .then(async (res) => {
