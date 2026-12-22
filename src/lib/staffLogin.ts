@@ -5,7 +5,7 @@ import { findStaffUserByIdentifier } from '@/lib/staffUsers';
 import { isAuditOwner, staffRoles } from '@/lib/auditAccess';
 import { supabaseServer } from '@/lib/supabaseServer';
 import { checkRateLimit, getClientIdentifier } from '@/lib/rateLimit';
-import { addAuditLog } from '@/lib/store';
+import { addAuditLog, recordStaffSignIn } from '@/lib/store';
 import { getTokenFromRequest, verifyToken, signToken, STAFF_SESSION_VERSION } from '@/lib/auth';
 
 const deriveKey = promisify(scrypt);
@@ -43,6 +43,7 @@ export async function staffLogin(request: Request, role: 'admin' | 'kitchen') {
   const sessionRole = role === 'admin' && !isAuditOwner(email) ? 'floor' : role;
   const token = signToken({role:sessionRole, email, name:user.name, staffSession:STAFF_SESSION_VERSION, exp:Date.now() + lifetime * 1000});
   if (body.action !== 'renew') {
+    await recordStaffSignIn(email, role);
     after(async () => {
       await addAuditLog({actor:role, action:role === 'admin' ? 'AUTH_ADMIN_SUCCESS' : 'AUTH_KITCHEN_SUCCESS', details:`Staff sign-in: ${email}`});
     });

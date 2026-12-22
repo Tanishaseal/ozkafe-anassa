@@ -1407,6 +1407,9 @@
 }
 
 .admin-staff-details {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 3px;
   display: flex;
   flex-direction: column;
   line-height: 1.2;
@@ -1425,6 +1428,8 @@
 }
 
 .admin-staff-info-row {
+  gap: 8px;
+  align-items: center;
   display: flex;
   justify-content: space-between;
   font-size: 12.5px;
@@ -1434,7 +1439,13 @@
   color: var(--adm-text-secondary);
 }
 
+.admin-staff-info-row strong {
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
 .admin-staff-actions {
+  margin-top: auto;
   display: flex;
   gap: 6px;
 }

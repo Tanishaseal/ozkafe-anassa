@@ -33,6 +33,9 @@ export async function GET(request: Request) {
   }
 
   try {
+    if (new URL(request.url).searchParams.get('view') === 'roster') {
+      return NextResponse.json({ staff: await getStaffSchedule() }, { headers: { 'Cache-Control': 'private, no-store' } });
+    }
     const [settings, orders, inventory, staff] = await Promise.all([
       getCafeSettings(),
       getOrderLedger(),

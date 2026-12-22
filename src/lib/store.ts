@@ -4,6 +4,7 @@ import { Category, MenuAddon, MenuItem, Order, OrderStatus, TableSession, CafeSe
 import { initialCategories, initialMenuItems, initialAddons, initialSettings, initialInventory, initialStaff } from './initialData';
 import { supabaseServer, isSupabaseConfigured, assertStorageConfigured } from './supabaseServer';
 import { fetchWithCache, invalidateCache } from './cache';
+import { getStaffUsers } from './staffUsers';
 import fs from 'fs';
 import { randomUUID } from 'crypto';
 import path from 'path';
@@ -1554,14 +1555,49 @@ export async function updateInventoryItem(id: string, updates: Partial<Inventory
 // ──────────────────────────────────────────
 // STAFF SCHEDULE & SHIFTS
 // ──────────────────────────────────────────
+// A login and a manual duty change have separate records so that toggling
+// Break does not overwrite a sign-in from a different dashboard.
+export async function recordStaffSignIn(email: string, panel: 'admin' | 'kitchen') {
+  assertStorageConfigured();
+  const lastLoginAt = Date.now();
+  if (supabaseServer) {
+    await supabaseServer.from('cafe_settings').upsert({
+      key: 'shift:login:' + email, value: { lastPanel: panel, lastLoginAt },
+      updated_at: new Date(lastLoginAt).toISOString(),
+    }).throwOnError();
+    return;
+  }
+  const roster = await getStaffSchedule();
+  globalStore.__anassa_staff = roster.map(person => person.email === email
+    ? { ...person, lastPanel: panel, lastLoginAt, status: 'on_duty' } : person);
+  saveStoreToDisk();
+}
+
 export async function getStaffSchedule(): Promise<StaffShift[]> {
   assertStorageConfigured();
-  if (supabaseServer) {
-    const { data, error } = await supabaseServer.from('cafe_settings').select('key,value').like('key', 'shift:%');
-    if (error) throw error;
-    return initialStaff.map(i => data?.find(row => row.key === 'shift:' + i.id)?.value || i);
-  }
-  return globalStore.__anassa_staff || initialStaff;
+  const [profiles, shifts] = await Promise.all([
+    getStaffUsers(),
+    supabaseServer?.from('cafe_settings').select('key,value,updated_at').like('key', 'shift:%').throwOnError(),
+  ]);
+  return profiles.map((profile): StaffShift => {
+    const email = profile.email.trim().toLowerCase();
+    const template = initialStaff.find(person => person.email === email);
+    const id = template?.id ?? profile.id;
+    const manual = shifts?.data?.find(row => row.key === 'shift:' + id);
+    const saved: StaffShift | undefined = supabaseServer ? manual?.value :
+      globalStore.__anassa_staff?.find(person => person.id === id);
+    const login = shifts?.data?.find(row => row.key === 'shift:login:' + email)?.value;
+    const signedIn = login && (!manual || login.lastLoginAt >= Date.parse(manual.updated_at));
+    return {
+      id, email, name: profile.name, phone: profile.phone ?? '', avatarColor: profile.avatarColor ?? '#5C381E',
+      role: template?.role ?? profile.badge,
+      shift: saved?.shift ?? template?.shift ?? 'Unassigned',
+      station: saved?.station ?? template?.station ?? 'Unassigned',
+      status: signedIn ? 'on_duty' : saved?.status ?? template?.status ?? 'off_duty',
+      lastLoginAt: login?.lastLoginAt ?? saved?.lastLoginAt,
+      lastPanel: login?.lastPanel ?? saved?.lastPanel,
+    };
+  }).sort((a, b) => (b.lastLoginAt ?? 0) - (a.lastLoginAt ?? 0));
 }
 
 export async function updateStaffStatus(id: string, status: 'on_duty' | 'break' | 'off_duty'): Promise<StaffShift | null> {

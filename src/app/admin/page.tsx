@@ -109,6 +109,34 @@ export default function AdminPage() {
   const [deletingOrderIds, setDeletingOrderIds] = useState<string[]>([]);
   const [deleteError, setDeleteError] = useState('');
   const [staff, setStaff] = useState<StaffShift[]>([]);
+  const rosterOpen = useRef(false);
+  useEffect(() => {
+    if (!isAuthenticated || !owner || activeTab !== 'staff') return;
+    rosterOpen.current = true;
+    let stopped = false;
+    let timer: number;
+    async function refreshRoster() {
+      try {
+        if (document.hidden) return;
+        const res = await fetch('/api/admin?view=roster', {
+          headers: getAdminAuthHeaders(), cache: 'no-store', signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!stopped && Array.isArray(data.staff)) setStaff(data.staff);
+      } catch {
+        // Retain the last confirmed roster during a connection interruption.
+      } finally {
+        if (!stopped) timer = window.setTimeout(refreshRoster, 3000);
+      }
+    }
+    void refreshRoster();
+    return () => {
+      stopped = true;
+      rosterOpen.current = false;
+      window.clearTimeout(timer);
+    };
+  }, [isAuthenticated, owner, activeTab]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [dbStatus, setDbStatus] = useState<{ isConfigured: boolean; provider: string } | null>(null);
 
@@ -287,7 +315,7 @@ export default function AdminPage() {
           if (generation !== sessionGeneration.current) return;
           if (adminData.stats) setStats(adminData.stats);
           if (adminData.settings) setSettings(prev => ({...prev,...adminData.settings}));
-          if (adminData.staff) setStaff(adminData.staff);
+          if (!rosterOpen.current && adminData.staff) setStaff(adminData.staff);
           if (adminData.database) setDbStatus(adminData.database);
         }),
         refresh('/api/menu', async res => {
@@ -1448,6 +1476,8 @@ export default function AdminPage() {
       const matchGlobal =
         !globalSearch ||
         s.name.toLowerCase().includes(globalSearch.toLowerCase()) ||
+        s.email.toLowerCase().includes(globalSearch.toLowerCase()) ||
+        s.phone.includes(globalSearch) ||
         s.role.toLowerCase().includes(globalSearch.toLowerCase()) ||
         s.station.toLowerCase().includes(globalSearch.toLowerCase());
       return matchGlobal;
@@ -2624,7 +2654,7 @@ export default function AdminPage() {
                 <div>
                   <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>Floor & Kitchen Duty Roster</h3>
                   <p style={{ fontSize: 12, color: 'var(--adm-text-muted)', margin: '4px 0 0' }}>
-                    Real-time attendance & station assignments for Anassa cafe operations
+                    Admin and Kitchen sign-ins mark staff On Duty. Times are shown in Kolkata time.
                   </p>
                 </div>
               </div>
@@ -2639,9 +2669,19 @@ export default function AdminPage() {
                       <div className="admin-staff-details">
                         <span className="admin-staff-name">{person.name}</span>
                         <span className="admin-staff-role">{person.role}</span>
+                        <span style={{fontSize: 12}}>{person.email}</span>
                       </div>
                     </div>
 
+                    <div className="admin-staff-info-row">
+                      <span>Last sign-in</span>
+                      <strong>{person.lastLoginAt ? <>
+                        {person.lastPanel === 'kitchen' ? 'Kitchen' : 'Admin'}<br />
+                        {new Date(person.lastLoginAt).toLocaleString('en-IN', {
+                          timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short',
+                        })}
+                      </> : 'No sign-in recorded'}</strong>
+                    </div>
                     <div className="admin-staff-info-row">
                       <span>Shift</span>
                       <strong>{person.shift}</strong>
@@ -2654,7 +2694,7 @@ export default function AdminPage() {
 
                     <div className="admin-staff-info-row">
                       <span>Contact</span>
-                      <strong>{person.phone}</strong>
+                      <strong>{person.phone || 'Not provided'}</strong>
                     </div>
 
                     <div className="admin-staff-actions">

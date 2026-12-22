@@ -1651,6 +1651,7 @@ export const initialInventory: InventoryItem[] = [
 export const initialStaff: StaffShift[] = [
   {
     id: 'st-1',
+    email: 'sonmarinventure@gmail.com',
     name: 'Sonmarin Venture',
     role: 'Floor Lead',
     shift: 'All Day (10:00 - 19:00)',
@@ -1661,6 +1662,7 @@ export const initialStaff: StaffShift[] = [
   },
   {
     id: 'st-2',
+    email: 'tanishaseal20@gmail.com',
     name: 'Tanisha Seal',
     role: 'Operations Lead & Founder',
     shift: 'All Day (10:00 - 19:00)',
@@ -1671,6 +1673,7 @@ export const initialStaff: StaffShift[] = [
   },
   {
     id: 'st-3',
+    email: 'mamonix109@gmail.com',
     name: 'Mamoni',
     role: 'Kitchen Lead',
     shift: 'All Day (10:00 - 19:00)',
