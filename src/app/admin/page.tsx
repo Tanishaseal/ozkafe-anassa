@@ -3,7 +3,7 @@ import { isAuditOwner } from '@/lib/auditAccess';
 import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
-import MenuScanner from '@/components/MenuScanner';
+import MenuPoster from '@/components/MenuPoster';
 import MenuImageField from '@/components/MenuImageField';
 import { billTotals } from '@/lib/pricing';
 
@@ -2991,7 +2991,7 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 8: TABLES & QR CODE GENERATION
               ══════════════════════════════════════════ */}
-          {owner && activeTab === 'tables' && <MenuScanner />}
+          {owner && activeTab === 'tables' && <MenuPoster />}
 
           {/* ══════════════════════════════════════════
               TAB 9: SECURITY AUDIT TRAIL
