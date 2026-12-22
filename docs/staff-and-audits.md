@@ -1,14 +1,14 @@
 # Staff access and bills
 
-The admin panel accepts tanishaseal20@gmail.com and sonmarinventure@gmail.com.
-Both owners can open audit logs and export receipts immediately after sign-in.
-The kitchen panel accepts those two addresses and mamonix109@gmail.com.
+The owners are tanishaseal20@gmail.com, sonmarinventure@gmail.com and sknishanali25@gmail.com.
+All three have full Admin and Kitchen access, including audit logs and exports.
+The account mamonix109@gmail.com has kitchen and restricted floor access.
 Staff use an email address and the configured shared password. Anyone with the
 password can enter an approved email. Panel sessions expire after 30 days of
 inactivity. Customer ordering is public.
 
-The server reads the salted scrypt password verifier from the staff_password_scrypt
-entry in cafe_settings. Store only the salt and derived hash in this entry.
+The server reads each salted password verifier from the staff_login_v4 entry
+for the account's normalized email in cafe_settings.
 
 ## Kitchen and payments
 

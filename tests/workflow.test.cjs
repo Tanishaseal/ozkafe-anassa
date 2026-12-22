@@ -40,7 +40,7 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     assert.equal(stale.status(),409);
     const created = await json(await guest.post('/api/orders', { data: payload }));
     const id = created.order.id;
-    for (const email of ['mamonix109@gmail.com', 'primerolexyt704@gmail.com']) {
+    for (const email of ['mamonix109@gmail.com']) {
       const staff = await request.newContext({baseURL});
       try {
         await json(await staff.post('/api/admin/auth', {data:{email,password:'fixture-kitchen-password'}}));

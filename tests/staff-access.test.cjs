@@ -8,15 +8,18 @@ test('Each panel enforces its email allowlist and password', async () => {
   for (const [email, admin, kitchen] of [
     ['tanishaseal20@gmail.com', true, true],
     ['sonmarinventure@gmail.com', true, true],
+    ['Sknishanali25@gmail.com', true, true],
+    ['primerolexyt704@gmail.com', false, false],
     ['mamonix109@gmail.com', true, true],
     ['unknown@example.com', false, false],
   ]) {
     for (const [role, allowed] of [['admin',admin], ['kitchen',kitchen]]) {
-      const ctx = await request.newContext({baseURL});
+      const changedAccount = /^(sknishanali25|primerolexyt704)@/i.test(email);
+      const ctx = await request.newContext({baseURL: changedAccount ? 'http://localhost:3102' : baseURL});
       try {
         const path = '/api/' + role + '/auth';
         const floorStaff = email === 'mamonix109@gmail.com';
-        const login = await ctx.post(path,{data:{email,password:floorStaff ? 'fixture-kitchen-password' : 'fixture-staff-password'}});
+        const login = await ctx.post(path,{data:{email,password:floorStaff || email.startsWith('primerolex') ? 'fixture-kitchen-password' : 'fixture-staff-password'}});
         assert.equal(login.ok(), allowed, email + ' ' + role);
         assert.equal((await ctx.get(path)).ok(), allowed);
         assert.equal((await ctx.get('/api/audit-logs?export=csv')).ok(), allowed && role === 'admin' && !floorStaff);
@@ -37,7 +40,7 @@ test('Each panel enforces its email allowlist and password', async () => {
 test('Dedicated kitchen account edits its own profile and uses only its own password', async () => {
   const ctx = await request.newContext({baseURL});
   try {
-    const email = 'Primerolexyt704@gmail.com';
+    const email = 'Mamonix109@gmail.com';
     const login = (panel, address, password) => ctx.post('/api/' + panel + '/auth', {data:{email:address,password}});
     assert.ok((await login('admin', email, 'fixture-kitchen-password')).ok());
     const dashboard = await (await ctx.get('/api/admin')).json();

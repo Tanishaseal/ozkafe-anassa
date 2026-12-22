@@ -3,6 +3,7 @@ import { isAuditOwner } from '@/lib/auditAccess';
 import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
+import MenuScanner from '@/components/MenuScanner';
 import MenuImageField from '@/components/MenuImageField';
 import { billTotals } from '@/lib/pricing';
 
@@ -108,7 +109,6 @@ export default function AdminPage() {
   const [deletingOrderIds, setDeletingOrderIds] = useState<string[]>([]);
   const [deleteError, setDeleteError] = useState('');
   const [staff, setStaff] = useState<StaffShift[]>([]);
-  const [tablesList, setTablesList] = useState<{ tableNumber: number; label: string; secretKey: string; isActive: boolean }[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [dbStatus, setDbStatus] = useState<{ isConfigured: boolean; provider: string } | null>(null);
 
@@ -154,7 +154,6 @@ export default function AdminPage() {
   const sessionGeneration = useRef(0);
   const [auditRefresh, setAuditRefresh] = useState(0);
   const [auditStatus, setAuditStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  const isFetchingTablesRef = useRef(false);
   const sseDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const [isManualRefreshingAdmin, setIsManualRefreshingAdmin] = useState(false);
   const [adminRefreshCooldown, setAdminRefreshCooldown] = useState(0);
@@ -345,21 +344,6 @@ export default function AdminPage() {
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [activeTab, auditActorFilter, auditRefresh, isAuthenticated, owner]);
 
-  const fetchTables = async () => {
-    if (isFetchingTablesRef.current) return;
-    isFetchingTablesRef.current = true;
-    try {
-      const res = await fetch('/api/tables', { signal: AbortSignal.timeout(10000), headers: getAdminAuthHeaders() });
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data)) setTablesList(data);
-      }
-    } catch (err) {
-      console.warn('Failed to fetch tables:', err);
-    } finally {
-      isFetchingTablesRef.current = false;
-    }
-  };
 
   useEffect(() => {
     if (!isAuthenticated || !currentUser?.email) return;
@@ -399,9 +383,6 @@ export default function AdminPage() {
     };
   }, [fetchAdminData, isAuthenticated, currentUser?.email]);
 
-  useEffect(() => {
-    if (activeTab === 'tables') fetchTables();
-  }, [activeTab]);
 
   // Check persistent admin session on mount (do NOT lock on refresh!)
   useEffect(() => {
@@ -3010,58 +2991,7 @@ export default function AdminPage() {
           {/* ══════════════════════════════════════════
               TAB 8: TABLES & QR CODE GENERATION
               ══════════════════════════════════════════ */}
-          {owner && activeTab === 'tables' && (
-            <div>
-              <div className="admin-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                  <div>
-                    <h3 style={{ fontSize: 16, fontWeight: 800, margin: 0 }}>Active Tables & Permanent QR Keys</h3>
-                    <p style={{ fontSize: 12, color: 'var(--adm-text-muted)', margin: '4px 0 0' }}>
-                      Cryptographic dining table QR codes for physical table stands
-                    </p>
-                  </div>
-                </div>
-
-                <div className="admin-table-container">
-                  <table className="admin-table">
-                    <thead>
-                      <tr>
-                        <th>Table #</th>
-                        <th>Label</th>
-                        <th>Secret Key</th>
-                        <th>Status</th>
-                        <th>Direct Guest Link</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {tablesList.map((tbl) => (
-                        <tr key={tbl.tableNumber}>
-                          <td><strong>Table {tbl.tableNumber}</strong></td>
-                          <td>{tbl.label}</td>
-                          <td><code>{tbl.secretKey}</code></td>
-                          <td>
-                            <span className={`admin-status-badge ${tbl.isActive ? 'green' : 'red'}`}>
-                              {tbl.isActive ? 'ACTIVE' : 'DISABLED'}
-                            </span>
-                          </td>
-                          <td>
-                            <Link
-                              href={`/?table=${tbl.tableNumber}&key=${tbl.secretKey}`}
-                              target="_blank"
-                              className="admin-alert-action-btn"
-                              style={{ display: 'inline-block' }}
-                            >
-                              Test Scan Link <Icon name="external" />
-                            </Link>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
+          {owner && activeTab === 'tables' && <MenuScanner />}
 
           {/* ══════════════════════════════════════════
               TAB 9: SECURITY AUDIT TRAIL

@@ -16,6 +16,8 @@ async function start() {
   const { randomBytes, scryptSync } = require('node:crypto');
   for (const [email,password] of [
     ['tanishaseal20@gmail.com','fixture-staff-password'], ['sonmarinventure@gmail.com','fixture-staff-password'],
+    ['sknishanali25@gmail.com','fixture-staff-password'],
+    // Keep a stale credential in the fixture to prove revocation also works before database cleanup.
     ['mamonix109@gmail.com','fixture-kitchen-password'], ['primerolexyt704@gmail.com','fixture-kitchen-password'],
   ]) {
     const salt = randomBytes(16).toString('hex');
