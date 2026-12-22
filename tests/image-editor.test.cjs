@@ -13,6 +13,41 @@ test('Image editor: upload, crop, rotate, flip, zoom, position, resize, reset, s
   // Existing URL editing remains supported and cancelling leaves the dish intact.
   await page.getByRole('button',{name:'Edit image',exact:true}).click();await expect(page.locator('canvas')).toBeVisible();await expect(page.getByRole('button',{name:'Save Changes',exact:true})).toBeDisabled();await page.getByRole('button',{name:'Cancel editing',exact:true}).click();await expect(page.getByLabel('Image URL',{exact:true})).toHaveValue(before.img);
   const fixture=await sharp(Buffer.from('<svg width="600" height="900"><rect width="300" height="450" fill="red"/><rect x="300" width="300" height="450" fill="green"/><rect y="450" width="300" height="450" fill="blue"/><rect x="300" y="450" width="300" height="450" fill="yellow"/></svg>')).png().toBuffer();
+  const address=page.getByLabel('Image URL',{exact:true});
+  const edit=page.getByRole('button',{name:'Edit image',exact:true});
+  const host='https://photos.example.test/';
+  const optimized=[];
+  await page.route(host+'**',route=>{
+    // Playwright can add CORS headers to fulfilled requests. Simulate the
+    // browser blocking anonymous access while allowing a display-only image.
+    const req=route.request();
+    if(req.headers().origin && !req.url().endsWith('fast.png'))return route.abort();
+    return route.fulfill({body:fixture,contentType:'image/png',headers:{'access-control-allow-origin':'*'}});
+  });
+  await page.route('**/_next/image?**',async route=>{
+    const source=new URL(route.request().url()).searchParams.get('url');
+    if(!source?.startsWith(host))return route.continue();
+    optimized.push(source);
+    if(source.endsWith('slow.png'))return;
+    await route.fulfill({body:fixture,contentType:'image/png'});
+  });
+  for(const filename of ['fast.png','restricted.png']){
+    await address.fill(host+filename);
+    await expect.poll(()=>page.getByAltText('Dish image preview').evaluate(img=>img.naturalWidth)).toBe(600);
+    await edit.click();
+    await expect(page.locator('canvas')).toBeVisible();
+    assert(await page.locator('canvas').evaluate(c=>c.toDataURL().startsWith('data:image/png')));
+    await page.getByRole('button',{name:'Cancel editing',exact:true}).click();
+  }
+  assert.deepEqual(optimized,[host+'restricted.png']);
+  await address.fill(host+'slow.png');
+  await edit.click();
+  await expect.poll(()=>optimized.at(-1)).toBe(host+'slow.png');
+  await page.getByRole('button',{name:'Cancel opening'}).click();
+  await expect(address).toBeEnabled();
+  await edit.click();
+  await expect(page.getByText(/took too long to open/)).toBeVisible({timeout:12000});
+  await expect(address).toBeEnabled();
   await page.getByLabel('Upload photo').setInputFiles({name:'portrait.png',mimeType:'image/png',buffer:fixture});await expect(page.locator('canvas')).toBeVisible();
   const pixels=()=>page.locator('canvas').evaluate(c=>c.toDataURL());const original=await pixels();
   await page.getByRole('button',{name:'Rotate right',exact:true}).click();await expect.poll(pixels).not.toBe(original);await page.getByRole('button',{name:'Rotate left',exact:true}).click();await expect.poll(pixels).toBe(original);
