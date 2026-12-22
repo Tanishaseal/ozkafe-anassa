@@ -1,6 +1,6 @@
 'use client';
 import { isAuditOwner } from '@/lib/auditAccess';
-import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
+import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import DiscountSummary from '@/components/DiscountSummary';
 import MenuImageField from '@/components/MenuImageField';
@@ -712,29 +712,15 @@ export default function AdminPage() {
   };
 
   // ── SETTLE BILL (PAYMENT CONFIRMATION) ──
+  const [savingPayment, setSavingPayment] = useState(false);
   const handleSettleOrderBill = async (orderId: string) => {
-    const previousOrders = [...orders];
-    const previousReceipt = selectedReceiptOrder;
-    const settledUpdates = {
-      isPaid: true,
-      paidAt: Date.now(),
-      settledBy: currentUser?.name || 'Admin',
-    };
-
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...settledUpdates } : o)));
-    if (selectedReceiptOrder?.id === orderId) {
-      setSelectedReceiptOrder((prev) => (prev ? { ...prev, ...settledUpdates } : null));
-    }
-    setSaveSuccessMsg('Cash payment recorded on the bill.');
-    setTimeout(() => setSaveSuccessMsg(''), 4000);
-    logOptimisticSuccess('Admin payment recorded', { orderId });
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
+    if (savingPayment) return;
+    setSavingPayment(true);
+    const generation = sessionGeneration.current;
     let res: Response | null = null;
     try {
       res = await fetch('/api/orders', {
-        method: 'PATCH',
+        method: 'PATCH', signal: AbortSignal.timeout(15000),
         headers: {
           'Content-Type': 'application/json',
           ...getAdminAuthHeaders(),
@@ -751,13 +737,17 @@ export default function AdminPage() {
         throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
       }
       const data = await res.json();
-      const updated = data.order || { id: orderId, ...settledUpdates };
+      if (sessionGeneration.current !== generation) return;
+      const updated = data.order;
+      if (!updated?.isPaid) throw Error('Payment not confirmed');
+      setSelectedReceiptOrder(prev => prev?.id === orderId ? updated : prev);
+      setSaveSuccessMsg('Cash payment recorded on the bill.');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
       setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
       logActionSuccess('Admin payment saved', { orderId });
     } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setOrders(previousOrders);
-      setSelectedReceiptOrder(previousReceipt);
+      if (sessionGeneration.current !== generation) return;
+      alert('Payment could not be confirmed. Refresh and check the bill before trying again.');
       logActionError({
         action: 'Record payment',
         endpoint: '/api/orders',
@@ -765,8 +755,9 @@ export default function AdminPage() {
         payload: { id: orderId, action: 'settle_bill' },
         status: res?.status,
         error: err,
-        rollbackState: { orderId, paymentRecorded: false },
       });
+    } finally {
+      setSavingPayment(false);
     }
   };
 
@@ -1281,7 +1272,7 @@ export default function AdminPage() {
       return;
     }
 
-    const headers = ['Order Number', 'Date', 'Time', 'Table / Mode', 'Customer Name', 'Phone', 'Flat', 'Items', 'Total (INR)', 'Status'];
+    const headers = ['Order Number', 'Date', 'Time', 'Table / Mode', 'Customer Name', 'Phone', 'Flat', 'Items', 'Total (INR)', 'Status', 'Bill', 'Payment mode', 'Payment status', 'Printed before payment'];
     const rows = ledger.map((o) => {
       const d = new Date(o.createdAt);
       const itemsList = o.items.map((i) => `${i.name} (x${i.quantity})`).join('; ');
@@ -1296,6 +1287,8 @@ export default function AdminPage() {
         `"${itemsList.replace(/"/g, '""')}"`,
         o.total,
         o.status,
+        billStage(o), paymentModeLabel(o), o.isPaid ? 'Paid' : cashPending(o) ? 'Payment pending' : '',
+        o.printedBeforeCashPayment ? 'Yes' : '',
       ].join(',');
     });
 
@@ -2118,6 +2111,9 @@ export default function AdminPage() {
                         const isWarning = elapsed >= (settings.warningTimeMinutes || 10);
                         return (
                           <div key={ord.id} className="admin-order-card">
+                            {liveCashOrder(ord) && <strong style={{fontSize: 12, color: ord.isPaid ? '#15803D' : '#92400E'}}>
+                              {ord.isPaid ? 'Cash · Paid' : 'Cash · Payment pending'}
+                            </strong>}
                             <div className="admin-order-top">
                               <span className="admin-order-num">{ord.orderNumber}</span>
                               <span className="admin-order-table-badge">Table {ord.tableNumber}</span>
@@ -2377,13 +2373,14 @@ export default function AdminPage() {
                                     <span className={`admin-status-badge ${billStage(ord) === 'Awaiting bill' ? 'amber' : billStage(ord) === 'Cancelled' ? 'red' : 'green'}`}>
                                       {billStage(ord)}
                                     </span>
+                                    {ord.printedBeforeCashPayment && <small>Printed before payment</small>}
                                     {ord.isPaid ? (
                                       <span style={{ fontSize: 10, fontWeight: 800, color: '#15803D', background: '#DCFCE7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
                                         <Icon name="check" /> PAID · {paymentModeLabel(ord)}
                                       </span>
                                     ) : (
                                       <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FEF3C7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                                        {paymentModeLabel(ord)}
+                                        {cashPending(ord) ? 'Cash · Payment pending' : paymentModeLabel(ord)}
                                       </span>
                                     )}
                                   </div>
@@ -3774,7 +3771,7 @@ export default function AdminPage() {
                 </button>
                 {!selectedReceiptOrder.isPaid && (
                   <button
-                    onClick={() => handleSettleOrderBill(selectedReceiptOrder.id)}
+                    disabled={savingPayment} onClick={() => handleSettleOrderBill(selectedReceiptOrder.id)}
                     className="admin-alert-action-btn"
                     style={{ height: 44, padding: '0 14px', fontSize: 13, fontWeight: 800, background: '#15803D', color: '#FFF', border: 'none', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
                   >

@@ -2,6 +2,53 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {chromium,expect}=require('@playwright/test');
 const baseURL=process.env.TEST_BASE_URL||'http://localhost:3101';
 if(!baseURL.startsWith('http://localhost:'))throw Error('Local-only test');
+test('Kitchen-only staff collect cash before printing or later from history', {timeout:80000}, async()=>{
+  const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
+  try {
+    // Use the second test server so this login does not share the access suite's rate limit.
+    const kitchen=await browser.newPage({baseURL:'http://localhost:3102',viewport:{width:390,height:844}});
+    const login=await kitchen.request.post('/api/kitchen/auth',{data:{email:'mamonix109@gmail.com',password:'fixture-kitchen-password'}});
+    assert(login.ok(),await login.text());
+    for(const payFirst of [true,false]){
+      const guest=await browser.newContext({baseURL});
+      const session=await (await guest.request.get('/api/tables?table=Takeaway')).json();
+      const response=await guest.request.post('/api/orders',{data:{
+        tableNumber:'Takeaway',sessionId:session.sessionId,customerName:'Cash test',
+        customerPhone:payFirst?'9999999921':'9999999922',paymentMethod:'cash',
+        items:[{id:'hc-1',quantity:1}],
+      }});
+      assert(response.ok(),await response.text());
+      const {order}=await response.json();
+      await kitchen.goto('/kitchen');
+      const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
+      const paid={name:'Paid',exact:true};
+      await expect(card).toContainText('Cash · Payment pending');
+      if(payFirst){
+        await card.getByRole('button',paid).click();
+        await expect(card).toContainText('Cash · Paid');
+        await expect(card.getByRole('button',paid)).toHaveCount(0);
+      }
+      let message;
+      kitchen.once('dialog',dialog=>{message=dialog.message();return dialog.accept();});
+      await card.getByRole('button',{name:'Bill has been printed'}).click();
+      await expect(card).toHaveCount(0);
+      assert.equal(message.includes('Continue without payment'),!payFirst);
+      await kitchen.getByRole('button',{name:/Order History/}).click();
+      const row=kitchen.locator('tr').filter({hasText:order.orderNumber});
+      if(!payFirst)await row.getByRole('button',paid).click();
+      await expect(row).toContainText('PAID');
+      await expect(row.getByRole('button',paid)).toHaveCount(0);
+      const saved=await (await kitchen.request.get(baseURL+'/api/orders?id='+order.id)).json();
+      assert(saved.isPaid && saved.paidAt && saved.printedAt && saved.settledBy);
+      assert.equal(!!saved.printedBeforeCashPayment,!payFirst);
+      const repeat=await kitchen.request.patch('/api/orders',{data:{action:'mark_cash_paid',id:order.id}});
+      assert.equal((await repeat.json()).order.paidAt,saved.paidAt);
+      const publicBill=await (await guest.request.get('/api/orders?id='+order.id)).json();
+      assert.equal(publicBill.printedBeforeCashPayment,undefined);
+      await guest.close();
+    }
+  }finally{await browser.close();}
+});
 for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays online'}; print tracking and admin payment sync`,{timeout:90000},async()=>{
   const browser=await chromium.launch({headless:true,executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   try {
@@ -23,14 +70,18 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     if (!cash) await expect(customer.locator('.bottom-sheet')).toContainText('Paid');
     await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
     const staff=await browser.newContext({baseURL});
-    assert((await staff.request.post('/api/admin/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
-    assert((await staff.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}})).ok());
+    for(const panel of ['admin','kitchen']){
+      const login=await staff.request.post('http://localhost:3102/api/'+panel+'/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
+      assert(login.ok(),await login.text());
+    }
     await staff.addInitScript(()=>{window.__printCalls=0;window.print=()=>{window.__printCalls++;};});
     const kitchen=await staff.newPage();await kitchen.goto('/kitchen');
     const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
     await expect(card).toBeVisible();
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
-    await expect(card.getByRole('button')).toHaveCount(3);
+    await expect(card.getByRole('button')).toHaveCount(cash ? 4 : 3);
+    await expect(card.getByRole('button',{name:'Paid',exact:true})).toHaveCount(cash ? 1 : 0);
+    if (!cash) assert.equal((await staff.request.patch('/api/orders',{data:{id:order.id,action:'mark_cash_paid'}})).status(),409);
     if (cash) {
       await kitchen.locator('.kds-custom-bill-btn').click();
       const bill = kitchen.getByRole('dialog', {name: /Add Custom Bill/});
@@ -110,17 +161,28 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await card.getByRole('button',{name:'Print Bill',exact:true}).click();
     await expect.poll(()=>kitchen.evaluate(()=>window.__printCalls)).toBe(4);
     await kitchen.getByRole('button',{name:'Close Receipt',exact:true}).click();
+    if (cash) {
+      assert.equal((await guest.request.patch('/api/orders',{data:{id:order.id,action:'mark_cash_paid'}})).status(),401);
+      assert.equal((await staff.request.patch('/api/orders',{data:{id:order.id,action:'mark_printed'}})).status(),409);
+      let warning;
+      kitchen.once('dialog',dialog=>{warning=dialog.message();return dialog.dismiss();});
+      await card.getByRole('button',{name:'Bill has been printed',exact:true}).click();
+      assert.match(warning,/Continue without payment/);
+      await expect(card).toBeVisible();
+    }
     kitchen.on('dialog',dialog=>dialog.accept());
     await card.getByRole('button',{name:'Bill has been printed',exact:true}).click();
     await expect(card).toHaveCount(0);
     const printed=await(await staff.request.get('http://localhost:3102/api/orders?id='+order.id)).json();
     assert(printed.printedAt);assert(printed.printedBy);
     assert.equal(printed.isPaid,!cash);
+    assert.equal(!!printed.printedBeforeCashPayment,cash);
     await expect(customer.locator('.timeline-step')).toHaveCount(2);
     await expect(customer.locator('.timeline-step.completed').filter({hasText:'Bill Given'})).toBeVisible({timeout:15000});
     if(cash){
       const kitchenOnly=await browser.newContext({baseURL});
-      await kitchenOnly.request.post('/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
+      const session=await kitchenOnly.request.post('http://localhost:3102/api/kitchen/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
+      assert(session.ok(),await session.text());
       assert.equal((await kitchenOnly.request.patch('/api/orders',{data:{id:order.id,action:'settle_bill'}})).status(),403);
       await kitchenOnly.close();
     }
@@ -131,6 +193,9 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText('Bill printed');
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
     if (cash) {
+      const pending=kitchen.locator('tr').filter({hasText:order.orderNumber});
+      await expect(pending).toContainText('Payment pending');
+      await expect(pending.getByRole('button',{name:'Paid',exact:true})).toBeVisible();
       const methods = ['Card', 'UPI', 'Cash'];
       const history = Array.from({length:38}, (_, i) => ({
         ...printed, id:'history-' + i, orderNumber:'history-' + i, isPaid:true,
@@ -168,13 +233,17 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       await admin.getByRole('button',{name:'Live Orders',exact:false}).first().click();
       const cashCard=admin.locator('tr').filter({hasText:order.orderNumber}).first();
       await expect(cashCard).toBeVisible();
+      await expect(cashCard).toContainText('Cash · Payment pending');
       admin.on('dialog',dialog=>dialog.accept());
       const saved=admin.waitForResponse(r=>r.url().endsWith('/api/orders')&&r.request().method()==='PATCH');
       await cashCard.getByRole('button',{name:'Receipt',exact:true}).click();
       await admin.getByRole('button',{name:'Cash received',exact:true}).click();
       const settled=await saved;
       assert(settled.ok(),await settled.text());
-      await expect(customer.locator('.bottom-sheet')).toContainText('Paid',{timeout:15000});
+      await expect(cashCard).toContainText('PAID · Cash');
+      await expect(cashCard).toContainText('Printed before payment');
+      await expect(customer.locator('.bottom-sheet').getByText('Paid',{exact:true})).toHaveCount(0);
+      await expect(customer.locator('.bottom-sheet')).not.toContainText(/Payment pending|Printed before payment/);
     }
     await kitchen.screenshot({path:'scratch/payment-kitchen.png'});
     await customer.screenshot({path:'scratch/payment-customer.png'});

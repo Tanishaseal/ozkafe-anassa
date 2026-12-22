@@ -1,5 +1,5 @@
 'use client';
-import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
+import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import { CHRISTMAS_DISCOUNT, customBillTotals, menuPrice } from '@/lib/pricing';
@@ -101,19 +101,36 @@ export default function KitchenDashboard() {
     setPrintOrder(order);
     setPrintRequested(true);
   }
-  const [confirmingPrintId, setConfirmingPrintId] = useState<string | null>(null);
-  const confirmPrinted = async (order: Order) => {
-    if (!window.confirm('Confirm that this bill has printed successfully on the printer?')) return;
-    setConfirmingPrintId(order.id);
+  const [savingBill, setSavingBill] = useState<{id: string; action: string} | null>(null);
+  const billRevision = useRef(0);
+  const saveBillAction = async (order: Order, action: 'mark_cash_paid' | 'mark_printed') => {
+    if (savingBill) return;
+    const confirmWithoutPayment = action === 'mark_printed' && !!cashPending(order);
+    if (action === 'mark_printed' && !window.confirm(confirmWithoutPayment
+      ? `Cash payment of ₹${order.total.toFixed(2)} hasn't been recorded for ${order.orderNumber}. Continue without payment and move this printed bill to Past Orders?`
+      : 'Confirm that this bill has printed successfully on the printer?')) return;
+    setSavingBill({ id: order.id, action });
     try {
-      const response = await fetch('/api/orders', {method:'PATCH',headers:{'Content-Type':'application/json',...getKitchenAuthHeaders()},body:JSON.stringify({id:order.id,action:'mark_printed'})});
+      const response = await fetch('/api/orders', {
+        method: 'PATCH', headers: {'Content-Type':'application/json', ...getKitchenAuthHeaders()},
+        body: JSON.stringify({ id: order.id, action, confirmWithoutPayment }), signal: AbortSignal.timeout(15000),
+      });
       const result = await response.json();
-      if (!response.ok || !result.order) throw new Error(result.error || 'Could not confirm printing. Please retry.');
+      if (!response.ok || !result.order) throw new Error(result.error || 'Could not save this update. Refresh and check the bill.');
+      billRevision.current++;
       setOrders(previous => previous.map(item => item.id === order.id ? result.order : item));
-      setHistoryOrders(previous => [result.order,...previous.filter(item => item.id !== order.id)]);
-    } catch (error) { alert(error instanceof Error ? error.message : 'Print confirmation failed.'); }
-    finally { setConfirmingPrintId(null); }
+      if (result.order.printedAt) setHistoryOrders(previous => [result.order,...previous.filter(item => item.id !== order.id)]);
+    } catch (error) { alert(error instanceof Error ? error.message : 'Refresh and check the bill before trying again.'); }
+    finally { setSavingBill(null); }
   };
+
+  const paidButton = (order: Order) => (
+    <button type="button" className="btn-kds-view-receipt" disabled={!!savingBill}
+      style={{ background: '#15803D', color: 'white', justifyContent: 'center', flexBasis: '100%' }}
+      onClick={() => saveBillAction(order, 'mark_cash_paid')}>
+      <Icon name="check" /> {savingBill?.id === order.id && savingBill.action === 'mark_cash_paid' ? 'Saving…' : 'Paid'}
+    </button>
+  );
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const ordersInitializedRef = useRef(false);
@@ -285,6 +302,7 @@ export default function KitchenDashboard() {
   const fetchOrders = useCallback(async () => {
     if (isFetchingOrdersRef.current) return;
     isFetchingOrdersRef.current = true;
+    const revision = billRevision.current;
 
     try {
       const res = await fetch(`/api/orders?status=active&_t=${Date.now()}`, {
@@ -298,6 +316,7 @@ export default function KitchenDashboard() {
       if (res.ok) {
         const data: Order[] = await res.json();
         
+        if (revision !== billRevision.current) return;
         // Detect newly arrived orders and admin-deleted orders
         const currentIds = new Set(data.map((o) => o.id));
         let hasNew = false;
@@ -329,6 +348,7 @@ export default function KitchenDashboard() {
     if (isManual && historyRefreshCooldown) return;
 
     isFetchingHistoryRef.current = true;
+    const revision = billRevision.current;
     if (isManual) {
       setIsManualRefreshingHistory(true);
       setHistoryRefreshCooldown(true);
@@ -341,6 +361,7 @@ export default function KitchenDashboard() {
       });
       if (res.ok) {
         const data: Order[] = await res.json();
+        if (revision !== billRevision.current) return;
         setHistoryOrders(data);
         if (isManual) {
           setHistoryRefreshSuccess(true);
@@ -1026,8 +1047,14 @@ export default function KitchenDashboard() {
                           >
                             <Icon name="receipt" /> View Bill
                           </button>
-                          <button type="button" className="btn-kds-view-receipt" style={{flexBasis:'100%'}} disabled={confirmingPrintId === order.id} onClick={() => confirmPrinted(order)}>
-                            <Icon name="check" /> {confirmingPrintId === order.id ? 'Saving...' : 'Bill has been printed'}
+                          {liveCashOrder(order) && <>
+                            <strong style={{ flexBasis: '100%', fontSize: 12, color: order.isPaid ? '#15803D' : '#92400E' }}>
+                              {order.isPaid ? 'Cash · Paid' : 'Cash · Payment pending'}
+                            </strong>
+                            {!order.isPaid && paidButton(order)}
+                          </>}
+                          <button type="button" className="btn-kds-view-receipt" style={{flexBasis:'100%'}} disabled={!!savingBill} onClick={() => saveBillAction(order, 'mark_printed')}>
+                            <Icon name="check" /> {savingBill?.id === order.id && savingBill.action === 'mark_printed' ? 'Saving...' : 'Bill has been printed'}
                           </button>
                         </div>
                       </div>
@@ -1128,6 +1155,7 @@ export default function KitchenDashboard() {
                       <td>
                         <strong style={{ fontFamily: 'var(--font-mono, monospace)', color: '#1C1917' }}>{ord.orderNumber}</strong>
                         {ord.printedAt && <div>Bill printed</div>}
+                        {ord.printedBeforeCashPayment && <div>Printed before payment</div>}
                       </td>
                       <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>
                         <div><Icon name="calendar" /> {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
@@ -1175,6 +1203,11 @@ export default function KitchenDashboard() {
                           <span className="settle-badge-paid" style={{ fontSize: 11 }}>
                             <Icon name="check" /> PAID
                           </span>
+                        ) : cashPending(ord) ? (
+                          <div style={{ display:'grid', gap: 6, color:'#92400E' }}>
+                            <strong>Payment pending</strong>
+                            {paidButton(ord)}
+                          </div>
                         ) : null}
                       </td>
                       <td style={{ textAlign: 'right' }}>

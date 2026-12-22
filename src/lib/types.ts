@@ -81,6 +81,7 @@ export interface Order {
   isPaid?: boolean; // When true: bill has been settled / customer paid
   printedAt?: number;
   printedBy?: string;
+  printedBeforeCashPayment?: boolean;
   paidAt?: number; // Unix timestamp ms when bill settled
   settledBy?: string; // Name and title of staff member who settled the bill
   isDeleted?: boolean; // When true: order was deleted from active boards

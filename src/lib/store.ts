@@ -987,9 +987,13 @@ export async function deleteOrder(orderId: string, actor: 'admin' | 'kitchen' = 
   return true;
 }
 
+// Keep print-before-payment history alongside the existing legacy metadata,
+// separate from editable receipt notes. Older bills have no such marker.
+const cashPrintMarker = '[PRINTED_BEFORE_CASH]';
 function orderInstructionsWithMetadata(order: Order): string {
-  const notes = (order.specialInstructions || '').replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '').trim();
+  const notes = (order.specialInstructions || '').replaceAll(cashPrintMarker, '').replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '').trim();
   const markers = [notes];
+  if (order.printedBeforeCashPayment) markers.push(cashPrintMarker);
   if (order.isPaid) markers.push('[SETTLED:' + (order.paidAt || order.updatedAt) + ':' + (order.settledBy || 'Staff').replace(/[\[\]:]/g, '') + ']');
   if (order.isDeleted) markers.push('[DELETED_BY_' + (order.deletedBy || 'admin').toUpperCase() + ']');
   return offerNotes(markers.filter(Boolean).join(' '), order.christmasOffer ? order.discountPercent : undefined);
@@ -1034,6 +1038,9 @@ export async function updateOrderDetails(orderId: string, updates: Partial<Order
     safeUpdates.settledBy = current.settledBy;
   }
   let updated: Order = { ...current, ...safeUpdates, updatedAt: Date.now() };
+  if (safeUpdates.printedAt && updates.printedBeforeCashPayment && !current.isPaid) {
+    updated.printedBeforeCashPayment = true;
+  }
   if (supabaseServer) {
     const dbUpdates: Record<string, unknown> = { updated_at: new Date(updated.updatedAt).toISOString() };
     for (const [key, value] of Object.entries(safeUpdates)) {
@@ -1595,7 +1602,8 @@ function mapOrderRow(row: OrderRow): Order {
     sessionId: row.session_id, idempotencyKey: row.idempotency_key,
     customerName: row.customer_name, customerPhone: row.customer_phone, customerFlat: row.customer_flat,
     items: row.items || [], subtotal: Number(row.subtotal ?? row.total), taxAmount: Number(row.tax_amount ?? 0), total: Number(row.total),
-    specialInstructions: offerNotes(instructions.replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '')),
+    printedBeforeCashPayment: !!row.printed_at && instructions.includes(cashPrintMarker),
+    specialInstructions: offerNotes(instructions.replaceAll(cashPrintMarker, '').replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '')),
     christmasOffer: offerDiscount !== undefined,
     printedAt: row.printed_at ? Date.parse(row.printed_at) : undefined, printedBy: row.printed_by, discountPercent: offerDiscount ?? Number(row.discount_percent ?? 0), status: row.status, isPaid: Boolean(row.is_paid || settled),
     paidAt: row.paid_at ? Date.parse(row.paid_at) : settled ? Number(settled[1]) : undefined,

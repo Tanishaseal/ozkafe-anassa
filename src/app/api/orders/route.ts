@@ -1,4 +1,5 @@
 import { auditStaffMutation } from '@/lib/staffMutation';
+import { cashPending, paymentModeLabel } from '@/lib/paymentMode';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
 import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
@@ -499,23 +500,44 @@ async function handlePATCH(request: Request) {
     const userAgent = (request.headers.get('user-agent') || 'Unknown').slice(0, 100);
     const body = await request.json();
     const { id, status, action, updates, staffName } = body;
-    if (floor && !['settle_bill','edit_receipt','mark_printed'].includes(action)) return NextResponse.json({error:'Action unavailable'}, {status:403});
+    if (floor && !['settle_bill','edit_receipt','mark_printed','mark_cash_paid'].includes(action)) return NextResponse.json({error:'Action unavailable'}, {status:403});
 
     if (!id) {
       return NextResponse.json({ error: 'Order ID is required' }, { status: 400 });
+    }
+
+    if (action === 'mark_cash_paid') {
+      const kitchen = verifyToken(getTokenFromRequest(request, 'oz_kitchen_token') || '');
+      if (kitchen?.role !== 'kitchen') return NextResponse.json({ error: 'Kitchen sign-in required.' }, { status: 403 });
+      const order = await getOrderById(id);
+      if (!order || order.isDeleted || order.status === 'cancelled') return NextResponse.json({ error: 'Order unavailable.' }, { status: 404 });
+      if (paymentModeLabel(order) !== 'Cash') return NextResponse.json({ error: 'Only cash orders can be marked paid here.' }, { status: 409 });
+      if (order.isPaid) return NextResponse.json({ success: true, order });
+      if (!cashPending(order)) return NextResponse.json({ error: 'This past bill cannot be changed from Kitchen.' }, { status: 409 });
+      const actor = kitchen.name || kitchen.email || 'Kitchen Staff';
+      const updated = await updateOrderDetails(id, {
+        isPaid: true, paidAt: Date.now(), settledBy: actor,
+      }, 'kitchen', actor);
+      if (!updated?.isPaid) return NextResponse.json({ error: 'Cash payment could not be confirmed.' }, { status: 409 });
+      return NextResponse.json({ success: true, order: updated });
     }
 
     if (action === 'mark_printed') {
       const order = await getOrderById(id);
       if (!order || order.isDeleted || order.status === 'cancelled') return NextResponse.json({ error: 'Order not found' }, { status: 404 });
       if (order.printedAt) return NextResponse.json({ success: true, order });
+      const withoutPayment = !!cashPending(order);
+      if (withoutPayment && body.confirmWithoutPayment !== true) {
+        return NextResponse.json({ error: 'Cash payment has not been recorded. Check payment before confirming printing.' }, { status: 409 });
+      }
       const token = getTokenFromRequest(request, 'oz_kitchen_token') || getTokenFromRequest(request, 'oz_admin_token');
       const actorName = (token && verifyToken(token)?.name) || 'Kitchen Staff';
       const updated = await updateOrderDetails(id, {
         printedAt: Date.now(), printedBy: actorName,
+        printedBeforeCashPayment: withoutPayment,
         specialInstructions: [order.specialInstructions, 'Bill printing confirmed by ' + actorName].filter(Boolean).join('\n'),
       }, 'kitchen', actorName);
-      await addAuditLog({actor:'kitchen',action:'BILL_PRINTED',details:`Bill ${order.orderNumber} printing confirmed by ${actorName}`,ipAddress:ip,userAgent});
+      await addAuditLog({actor:'kitchen',action:'BILL_PRINTED',details:`Bill ${order.orderNumber} printing confirmed by ${actorName}${withoutPayment ? ' without cash payment' : ''}`,ipAddress:ip,userAgent});
       return NextResponse.json({success:true,order:updated});
     }
 
@@ -640,6 +662,6 @@ function maskPhoneNumber(phone: string): string {
 }
 
 function publicOrder(order: import('@/lib/types').Order) {
-  const { tableKey: _key, customerLat: _lat, customerLng: _lng, ...safe } = order;
+  const { tableKey: _key, customerLat: _lat, customerLng: _lng, printedBeforeCashPayment: _cashPrint, ...safe } = order;
   return { ...safe, customerPhone: maskPhoneNumber(order.customerPhone) };
 }

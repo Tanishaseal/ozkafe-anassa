@@ -2273,7 +2273,7 @@ export default function CustomerMenu({
                         </div>}
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                           <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: 13 }}>₹{ord.total.toFixed(2)}</span>
-                          {ord.isPaid && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: '#DCFCE7', color: '#166534' }}>Paid</span>}
+                          {ord.isPaid && paymentModeLabel(ord) !== 'Cash' && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: '#DCFCE7', color: '#166534' }}>Paid</span>}
                         </div>
                         {ord.customerFlat && (
                           <div style={{ width: '100%', fontWeight: 700, color: 'var(--brand-accent)', marginTop: 2 }}>
