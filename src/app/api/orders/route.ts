@@ -6,21 +6,11 @@ import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
 import { MAX_ITEM_QUANTITY, customBillTotals, menuPrice, menuTotals } from '@/lib/pricing';
 import { offerNotes } from '@/lib/offerMetadata';
-import { createOrder, getOrders, getOrderById, updateOrderStatus, RestrictedOrderEdit, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
+import { createOrder, getOrderLedger, getOrders, getOrderById, updateOrderStatus, RestrictedOrderEdit, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
 import { OrderStatus } from '@/lib/types';
 import { floorSession, verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
 import { checkRateLimit, getClientIdentifier, rateLimitProfiles } from '@/lib/rateLimit';
-
-async function getOrderLedger() {
-  const pageSize = 500;
-  const orders = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const page = await getOrders({ limit: pageSize, offset });
-    orders.push(...page);
-    if (page.length < pageSize) return orders;
-  }
-}
 
 export async function GET(request: Request) {
   try {
@@ -343,6 +333,10 @@ async function handlePOST(request: Request) {
     const { taxAmount: serverTax, total: serverTotal, discountPercent } = menuTotals(serverSubtotal, settings);
     if (body.quotedDiscountPercent !== undefined && body.quotedDiscountPercent !== discountPercent) {
       return NextResponse.json({ error: 'The Christmas offer has changed. Refresh your menu and review the total before ordering.' }, { status: 409 });
+    }
+
+    if (body.quotedTotal !== undefined && body.quotedTotal !== serverTotal) {
+      return NextResponse.json({ error: 'Prices have changed. Review your updated cart before ordering.' }, { status: 409 });
     }
 
     // 4. Minimum Order Subtotal Check

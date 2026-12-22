@@ -842,6 +842,16 @@ async function createOrderUnlocked(data: {
   return newOrder;
 }
 
+export async function getOrderLedger() {
+  const pageSize = 500;
+  const orders = [];
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await getOrders({ limit: pageSize, offset });
+    orders.push(...page);
+    if (page.length < pageSize) return orders;
+  }
+}
+
 export async function getOrders(filter?: {
   status?: OrderStatus | 'active' | 'customer';
   tableNumber?: number | string;

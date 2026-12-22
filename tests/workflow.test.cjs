@@ -36,6 +36,8 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     const key = crypto.randomUUID();
     const payload = { tableNumber: 'Takeaway', sessionId: session.sessionId, customerName: 'API Test', customerPhone: '9999999999', customerFlat: '14B',
       items: [{ id: 'hc-1', quantity: 1, price: 1 }], idempotencyKey: key };
+    const stale = await guest.post('/api/orders', { data: {...payload, quotedTotal:1} });
+    assert.equal(stale.status(),409);
     const created = await json(await guest.post('/api/orders', { data: payload }));
     const id = created.order.id;
     for (const email of ['mamonix109@gmail.com', 'primerolexyt704@gmail.com']) {

@@ -84,6 +84,7 @@ export default function AdminPage() {
   // ── CAFE DATA STATES ──
   const [stats, setStats] = useState<{
     todayRevenue: number;
+    todayTax: number;
     todayOrderCount: number;
     totalOrders: number;
     activeOrderCount: number;
@@ -91,6 +92,7 @@ export default function AdminPage() {
     popularItems: { name: string; count: number; revenue: number }[];
   }>({
     todayRevenue: 0,
+    todayTax: 0,
     todayOrderCount: 0,
     totalOrders: 0,
     activeOrderCount: 0,
@@ -1126,51 +1128,38 @@ export default function AdminPage() {
     }
   };
 
-  // ── SETTINGS PERSISTENCE (OPTIMISTIC UI + BACKGROUND DB SYNC) ──
-  const handleSaveSettings = async (e?: React.FormEvent, customSettings?: CafeSettings) => {
-    if (e) e.preventDefault();
-    const previousSettings = { ...settings };
-    const payload = customSettings || settings;
+  // Keep unsaved fields separate from the configuration refreshed by polling.
+  const [settingsDraft, setSettingsDraft] = useState<Partial<CafeSettings>>({});
+  const [savingSettings, setSavingSettings] = useState(false);
+  const formSettings = { ...settings, ...settingsDraft };
+  const editSettings = (patch: Partial<CafeSettings>) => {
+    setSettingsDraft(current => ({ ...current, ...patch }));
+  };
+  useEffect(() => { setSettingsDraft({}); }, [currentUser?.email]);
 
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    setSettings(payload);
-    setSaveSuccessMsg('✓ Settings updated and synced across edge nodes!');
-    setTimeout(() => setSaveSuccessMsg(''), 4000);
-    logOptimisticSuccess('Admin Cafe Settings Saved Instantly', payload);
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
-    let res: Response | null = null;
+  const handleSaveSettings = async () => {
+    if (!owner || savingSettings || !Object.keys(settingsDraft).length) return;
+    setSavingSettings(true);
+    const generation = sessionGeneration.current;
     try {
-      res = await fetch('/api/admin', {
+      const response = await fetch('/api/admin', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...getAdminAuthHeaders(),
-        },
-        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json', ...getAdminAuthHeaders() },
+        body: JSON.stringify(settingsDraft),
       });
-
-      if (!res.ok) {
-        let errData: unknown = null;
-        try { errData = await res.json(); } catch {}
-        throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
-      }
-
-      const data = await res.json();
-      if (data.settings) setSettings(data.settings);
-      logActionSuccess('Admin Cafe Settings Persisted to Database', data.settings || payload);
-    } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setSettings(previousSettings);
-      logActionError({
-        action: 'Save Cafe Settings',
-        endpoint: '/api/admin',
-        method: 'PATCH',
-        payload,
-        status: res?.status,
-        error: err,
-        rollbackState: { restoredSettings: previousSettings },
-      });
+      const data = await response.json();
+      if (generation !== sessionGeneration.current) return;
+      if (!response.ok || !data.settings) throw new Error(data.error || 'Could not save settings.');
+      setSettings(data.settings);
+      setSettingsDraft(current => Object.fromEntries(
+        Object.entries(current).filter(([key, value]) => settingsDraft[key as keyof CafeSettings] !== value)
+      ));
+      setSaveSuccessMsg('Settings saved.');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Could not save settings. Please retry.');
+    } finally {
+      setSavingSettings(false);
     }
   };
 
@@ -1191,6 +1180,7 @@ export default function AdminPage() {
     setOrders([]);
     setStats({
       todayRevenue: 0,
+      todayTax: 0,
       todayOrderCount: 0,
       totalOrders: 0,
       activeOrderCount: 0,
@@ -1325,11 +1315,7 @@ export default function AdminPage() {
       (pos) => {
         const lat = parseFloat(pos.coords.latitude.toFixed(6));
         const lng = parseFloat(pos.coords.longitude.toFixed(6));
-        setSettings((prev) => ({
-          ...prev,
-          cafeLatitude: lat,
-          cafeLongitude: lng,
-        }));
+        editSettings({ cafeLatitude: lat, cafeLongitude: lng });
         setSaveSuccessMsg(`✓ Geofence calibrated to current GPS: ${lat}, ${lng}`);
         setTimeout(() => setSaveSuccessMsg(''), 4000);
       },
@@ -2738,11 +2724,11 @@ export default function AdminPage() {
                   <span className="admin-metric-subtext">Per order average</span>
                 </div>
                 <div className="admin-metric-card">
-                  <span className="admin-metric-label">GST Tax Collected</span>
+                  <span className="admin-metric-label">GST on orders</span>
                   <div className="admin-metric-value">
-                    ₹{formatCurrency(Math.round((stats.todayRevenue * (settings.gstPercent || 5)) / 105))}
+                    ₹{formatCurrency(stats.todayTax)}
                   </div>
-                  <span className="admin-metric-subtext">At {settings.gstPercent}% statutory tax</span>
+                  <span className="admin-metric-subtext">GST on today’s bills</span>
                 </div>
               </div>
 
@@ -2804,8 +2790,8 @@ export default function AdminPage() {
                     <label className="admin-form-label">Cafe Name</label>
                     <input
                       type="text"
-                      value={settings.cafeName}
-                      onChange={(e) => setSettings({ ...settings, cafeName: e.target.value })}
+                      value={formSettings.cafeName}
+                      onChange={(e) => editSettings({ cafeName: e.target.value })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2813,8 +2799,8 @@ export default function AdminPage() {
                     <label className="admin-form-label">Tagline</label>
                     <input
                       type="text"
-                      value={settings.tagline}
-                      onChange={(e) => setSettings({ ...settings, tagline: e.target.value })}
+                      value={formSettings.tagline}
+                      onChange={(e) => editSettings({ tagline: e.target.value })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2822,8 +2808,8 @@ export default function AdminPage() {
                     <label className="admin-form-label">Contact Phone</label>
                     <input
                       type="text"
-                      value={settings.contactPhone || ''}
-                      onChange={(e) => setSettings({ ...settings, contactPhone: e.target.value })}
+                      value={formSettings.contactPhone || ''}
+                      onChange={(e) => editSettings({ contactPhone: e.target.value })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2831,15 +2817,15 @@ export default function AdminPage() {
                     <label className="admin-form-label">GST Tax (%)</label>
                     <input
                       type="number"
-                      value={settings.gstPercent}
-                      onChange={(e) => setSettings({ ...settings, gstPercent: parseFloat(e.target.value) || 0 })}
+                      value={formSettings.gstPercent}
+                      onChange={(e) => editSettings({ gstPercent: parseFloat(e.target.value) || 0 })}
                       className="admin-form-input"
                     />
                   </div>
                   <label className="admin-form-group">
                     <span className="admin-form-label">Christmas menu offer</span>
-                    <span><input type="checkbox" checked={settings.christmasOfferEnabled !== false}
-                      onChange={e => setSettings({ ...settings, christmasOfferEnabled: e.target.checked })} /> Show poster and apply 10% off before 5% GST</span>
+                    <span><input type="checkbox" checked={formSettings.christmasOfferEnabled !== false}
+                      onChange={e => editSettings({ christmasOfferEnabled: e.target.checked })} /> Show poster and apply 10% off before 5% GST</span>
                   </label>
                 </div>
               </div>
@@ -2858,8 +2844,8 @@ export default function AdminPage() {
                   <label className="admin-switch">
                     <input
                       type="checkbox"
-                      checked={settings.geofencingEnabled}
-                      onChange={(e) => setSettings({ ...settings, geofencingEnabled: e.target.checked })}
+                      checked={formSettings.geofencingEnabled}
+                      onChange={(e) => editSettings({ geofencingEnabled: e.target.checked })}
                     />
                     <span className="admin-slider"></span>
                   </label>
@@ -2871,8 +2857,8 @@ export default function AdminPage() {
                     <input
                       type="number"
                       step="0.0001"
-                      value={settings.cafeLatitude}
-                      onChange={(e) => setSettings({ ...settings, cafeLatitude: parseFloat(e.target.value) || 0 })}
+                      value={formSettings.cafeLatitude}
+                      onChange={(e) => editSettings({ cafeLatitude: parseFloat(e.target.value) || 0 })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2881,8 +2867,8 @@ export default function AdminPage() {
                     <input
                       type="number"
                       step="0.0001"
-                      value={settings.cafeLongitude}
-                      onChange={(e) => setSettings({ ...settings, cafeLongitude: parseFloat(e.target.value) || 0 })}
+                      value={formSettings.cafeLongitude}
+                      onChange={(e) => editSettings({ cafeLongitude: parseFloat(e.target.value) || 0 })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2890,8 +2876,8 @@ export default function AdminPage() {
                     <label className="admin-form-label">Max Radius (Meters)</label>
                     <input
                       type="number"
-                      value={settings.geofenceRadiusMeters}
-                      onChange={(e) => setSettings({ ...settings, geofenceRadiusMeters: parseInt(e.target.value) || 150 })}
+                      value={formSettings.geofenceRadiusMeters}
+                      onChange={(e) => editSettings({ geofenceRadiusMeters: parseInt(e.target.value) || 150 })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2905,8 +2891,8 @@ export default function AdminPage() {
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
                     <input
                       type="checkbox"
-                      checked={settings.allowTakeawayWithoutGeofence ?? false}
-                      onChange={(e) => setSettings({ ...settings, allowTakeawayWithoutGeofence: e.target.checked })}
+                      checked={formSettings.allowTakeawayWithoutGeofence ?? false}
+                      onChange={(e) => editSettings({ allowTakeawayWithoutGeofence: e.target.checked })}
                     />
                     <span>Allow Takeaway / Flat Delivery outside perimeter</span>
                   </label>
@@ -2927,7 +2913,7 @@ export default function AdminPage() {
                 </div>
 
                 <div className="admin-form-grid-2">
-                  <div className="admin-toggle-card" onClick={() => setSettings({ ...settings, tableKeyValidationStrict: !settings.tableKeyValidationStrict })}>
+                  <div className="admin-toggle-card" onClick={() => editSettings({ tableKeyValidationStrict: !formSettings.tableKeyValidationStrict })}>
                     <div className="admin-toggle-label-wrap">
                       <span className="admin-toggle-title">Strict Table QR Key Validation</span>
                       <span className="admin-toggle-subtitle">Requires scanned QR secret key</span>
@@ -2935,14 +2921,14 @@ export default function AdminPage() {
                     <label className="admin-switch">
                       <input
                         type="checkbox"
-                        checked={settings.tableKeyValidationStrict ?? true}
+                        checked={formSettings.tableKeyValidationStrict ?? true}
                         onChange={() => {}}
                       />
                       <span className="admin-slider"></span>
                     </label>
                   </div>
 
-                  <div className="admin-toggle-card" onClick={() => setSettings({ ...settings, urlCleansingEnabled: !settings.urlCleansingEnabled })}>
+                  <div className="admin-toggle-card" onClick={() => editSettings({ urlCleansingEnabled: !formSettings.urlCleansingEnabled })}>
                     <div className="admin-toggle-label-wrap">
                       <span className="admin-toggle-title">Address Bar URL Cleansing</span>
                       <span className="admin-toggle-subtitle">Scrubs secret keys from URL after scan</span>
@@ -2950,7 +2936,7 @@ export default function AdminPage() {
                     <label className="admin-switch">
                       <input
                         type="checkbox"
-                        checked={settings.urlCleansingEnabled ?? true}
+                        checked={formSettings.urlCleansingEnabled ?? true}
                         onChange={() => {}}
                       />
                       <span className="admin-slider"></span>
@@ -2977,8 +2963,8 @@ export default function AdminPage() {
                     <label className="admin-form-label">Master Admin PIN</label>
                     <input
                       type="password"
-                      value={settings.adminPin}
-                      onChange={(e) => setSettings({ ...settings, adminPin: e.target.value })}
+                      value={formSettings.adminPin}
+                      onChange={(e) => editSettings({ adminPin: e.target.value })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2986,8 +2972,8 @@ export default function AdminPage() {
                     <label className="admin-form-label">Kitchen Display (KDS) PIN</label>
                     <input
                       type="password"
-                      value={settings.kitchenPin || '1234'}
-                      onChange={(e) => setSettings({ ...settings, kitchenPin: e.target.value })}
+                      value={formSettings.kitchenPin || '1234'}
+                      onChange={(e) => editSettings({ kitchenPin: e.target.value })}
                       className="admin-form-input"
                     />
                   </div>
@@ -2999,7 +2985,7 @@ export default function AdminPage() {
                 <span style={{ fontSize: 13, color: 'var(--adm-text-secondary)', fontWeight: 600 }}>
                   Make sure to save changes after modifying operational rules.
                 </span>
-                <button onClick={(e) => handleSaveSettings(e)} className="admin-save-primary-btn">
+                <button onClick={handleSaveSettings} disabled={savingSettings || !Object.keys(settingsDraft).length} className="admin-save-primary-btn">
                   <Icon name="save" /> Save All Configuration Changes
                 </button>
               </div>

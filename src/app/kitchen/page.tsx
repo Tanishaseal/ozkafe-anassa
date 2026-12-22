@@ -2,7 +2,7 @@
 import { paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
-import { CHRISTMAS_DISCOUNT, customBillTotals } from '@/lib/pricing';
+import { CHRISTMAS_DISCOUNT, customBillTotals, menuPrice } from '@/lib/pricing';
 import DiscountSummary from '@/components/DiscountSummary';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
@@ -13,7 +13,7 @@ import { useStaffActivity } from '@/lib/useStaffActivity';
 import BillDateTime from '@/components/BillDateTime';
 import AccountPanel from '@/components/AccountPanel';
 import SearchableDishPicker from '@/components/SearchableDishPicker';
-import { logActionError, logOptimisticSuccess, logActionSuccess } from '@/lib/clientLog';
+import { logActionError, logActionSuccess } from '@/lib/clientLog';
 
 // Helper to get kitchen authorization headers (supports Bearer token for seamless cross-device auth)
 const getKitchenAuthHeaders = (): Record<string, string> => {
@@ -363,7 +363,13 @@ export default function KitchenDashboard() {
       });
       if (res.ok) {
         const data = await res.json();
-        if (data.items) setAvailableMenuItems(data.items);
+        if (Array.isArray(data.items)) {
+          setAvailableMenuItems(data.items);
+          if (data.settings?.gstPercent != null) {
+            setKitchenSettings(previous => ({ ...previous, gstPercent: data.settings.gstPercent }));
+          }
+          return data.items as MenuItem[];
+        }
       }
     } catch {
       // silent
@@ -411,22 +417,10 @@ export default function KitchenDashboard() {
     setCustomBillPaymentMethod('Cash');
     setCustomChristmasOffer(false);
 
-    let items = availableMenuItems;
-    if (!items || items.length === 0) {
-      try {
-        const res = await fetch('/api/menu', {
-          headers: getKitchenAuthHeaders(),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.items) {
-            items = data.items;
-            setAvailableMenuItems(data.items);
-          }
-        }
-      } catch {
-        // silent
-      }
+    const items = await fetchMenuItems();
+    if (!items) {
+      alert('Could not load current prices. Please try again.');
+      return;
     }
 
     if (items && items.length > 0) {
@@ -435,7 +429,7 @@ export default function KitchenDashboard() {
         {
           id: first.id,
           name: first.name,
-          price: first.price,
+          price: menuPrice(first),
           quantity: 1,
           selectedSize: first.sizes?.[0] || 'Regular',
           category: first.category,
@@ -456,7 +450,7 @@ export default function KitchenDashboard() {
       {
         id: item.id,
         name: item.name,
-        price: item.price,
+        price: menuPrice(item),
         quantity: 1,
         selectedSize: item.sizes?.[0] || 'Regular',
         category: item.category,
@@ -476,10 +470,14 @@ export default function KitchenDashboard() {
           const matched = availableMenuItems.find((m) => m.id === updates.id);
           if (matched) {
             updated.name = matched.name;
-            updated.price = matched.price;
+            updated.price = menuPrice(matched);
             updated.category = matched.category;
             updated.selectedSize = matched.sizes?.[0] || 'Regular';
           }
+        }
+        if (updates.selectedSize) {
+          const dish = availableMenuItems.find(item => item.id === updated.id);
+          if (dish) updated.price = menuPrice(dish, updated.selectedSize);
         }
         return updated;
       })
@@ -515,54 +513,15 @@ export default function KitchenDashboard() {
       }
     }
 
-    const previousHistory = [...historyOrders];
-    const { subtotal, taxAmount, total, discountPercent } = customAmounts;
+    if (isSubmittingCustomBill) return;
+    const { subtotal, taxAmount, total } = customAmounts;
     const customCreatedAt = customBillDateTime ? new Date(customBillDateTime).getTime() : Date.now();
     if (!Number.isFinite(customCreatedAt) || customCreatedAt > Date.now()) {
       alert("Custom orders must use a valid past or present date and time.");
       return;
     }
 
-    const optId = `opt-custom-${Date.now()}`;
-    const optNum = `oz-anassa-${Math.floor(Date.now() / 1000).toString().slice(-4)}`;
     const notes = customBillNotes.trim() || `Custom bill recorded from Kitchen by ${currentUser?.name || staffName || 'Kitchen Staff'}`;
-    const optimisticCustomOrder: Order = {
-      id: optId,
-      orderNumber: optNum,
-      tableNumber: customBillTable,
-      customerName: customBillGuest.trim() || 'Counter Walk-in',
-      customerPhone: customBillPhone.trim(),
-      customerFlat: customBillFlat.trim() || undefined,
-      items: customBillItems.map((it) => ({
-        id: it.id,
-        name: it.name,
-        price: it.price,
-        quantity: Math.max(1, Number(it.quantity) || 1),
-        selectedSize: it.selectedSize || 'Regular',
-        category: it.category || 'General',
-      })),
-      subtotal,
-      taxAmount,
-      total,
-      christmasOffer: customChristmasOffer,
-      discountPercent,
-      specialInstructions: `Payment method: ${customBillPaymentMethod}\n${notes}`,
-      createdAt: customCreatedAt,
-      updatedAt: Date.now(),
-      status: 'served',
-      isPaid: true,
-      settledBy: currentUser?.name || staffName || 'Kitchen Staff',
-    };
-
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    setHistoryOrders((prev) => [optimisticCustomOrder, ...prev]);
-    setIsCustomBillModalOpen(false);
-    setCustomBillSuccessMsg(`✓ Custom Bill #${optNum} successfully recorded!`);
-    setTimeout(() => setCustomBillSuccessMsg(''), 5000);
-    setKitchenViewMode('history');
-    logOptimisticSuccess('Kitchen Custom Bill Recorded Instantly', optimisticCustomOrder);
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
     setIsSubmittingCustomBill(true);
     let res: Response | null = null;
     const payload = {
@@ -583,7 +542,7 @@ export default function KitchenDashboard() {
       subtotal,
       taxAmount,
       total,
-      specialInstructions: optimisticCustomOrder.specialInstructions,
+      specialInstructions: `Payment method: ${customBillPaymentMethod}\n${notes}`,
       createdAt: customCreatedAt,
       status: 'served',
       isPaid: true,
@@ -609,11 +568,16 @@ export default function KitchenDashboard() {
 
       const data = await res.json();
       const createdOrder: Order = data.order;
-      setHistoryOrders((prev) => prev.map((o) => (o.id === optId ? createdOrder : o)));
+      if (!createdOrder?.id || !createdOrder.orderNumber) throw new Error('Missing saved order');
+      setHistorySearch('');
+      setHistoryOrders(prev => [createdOrder, ...prev.filter(o => o.id !== createdOrder.id)]);
+      setIsCustomBillModalOpen(false);
+      setCustomBillSuccessMsg(`Custom bill #${createdOrder.orderNumber} recorded`);
+      setTimeout(() => setCustomBillSuccessMsg(''), 5000);
+      setKitchenViewMode('history');
       logActionSuccess('Kitchen Custom Bill Persisted to Database', createdOrder);
     } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setHistoryOrders(previousHistory);
+      alert('Could not confirm this bill. Check Order History before retrying.');
 
       logActionError({
         action: 'Kitchen Custom Bill Creation',
@@ -622,7 +586,6 @@ export default function KitchenDashboard() {
         payload,
         status: res?.status,
         error: err,
-        rollbackState: { removedOptimisticOrderId: optId },
       });
     } finally {
       setIsSubmittingCustomBill(false);
@@ -675,7 +638,6 @@ export default function KitchenDashboard() {
 
     fetchOrders();
     fetchHistoryOrders();
-    fetchMenuItems();
 
     // 1. Server-Sent Events (SSE) Stream with debouncing to prevent event spam
     let eventSource: EventSource | null = null;
@@ -1419,7 +1381,7 @@ export default function KitchenDashboard() {
 
       {/* ── KITCHEN CUSTOM BILL (PREVIOUS ORDER) MODAL ── */}
       {isCustomBillModalOpen && (
-        <div className="admin-modal-overlay" onClick={() => setIsCustomBillModalOpen(false)}>
+        <div className="admin-modal-overlay" onClick={() => !isSubmittingCustomBill && setIsCustomBillModalOpen(false)}>
           <div
             className="admin-modal-box kds-custom-bill-dialog"
             role="dialog" aria-modal="true" aria-labelledby="kds-custom-bill-title"
@@ -1443,7 +1405,7 @@ export default function KitchenDashboard() {
               </div>
               <button
                 type="button"
-                onClick={() => setIsCustomBillModalOpen(false)}
+                onClick={() => !isSubmittingCustomBill && setIsCustomBillModalOpen(false)}
                 style={{ background: 'none', border: 'none', fontSize: 20, cursor: 'pointer', color: '#78716C', padding: '0 4px' }}
                aria-label="Close">
                 <Icon name="close" />
@@ -1760,7 +1722,7 @@ export default function KitchenDashboard() {
               <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
                 <button
                   type="button"
-                  onClick={() => setIsCustomBillModalOpen(false)}
+                  onClick={() => !isSubmittingCustomBill && setIsCustomBillModalOpen(false)}
                   style={{
                     flex: 1,
                     height: 42,

@@ -76,10 +76,7 @@ export default function CustomerMenu({
 
   // Cart & Orders
   const [cart, setCart] = useState<Record<string, CartItem>>({});
-  const cartRef = useRef(cart);
-  useEffect(() => {
-    cartRef.current = cart;
-  }, [cart]);
+
   const isFetchingOrdersRef = useRef(false);
   const [customerFlat, setCustomerFlat] = useState('');
   const [customerName, setCustomerName] = useState('');
@@ -404,14 +401,25 @@ export default function CustomerMenu({
             const selectedIndex = data.items.findIndex((i: MenuItem) => i.id === activeItemIdRef.current);
             if (selectedIndex >= 0) setActiveItemIdx(selectedIndex);
             setItems(data.items);
-            // Check if any cart item was 86'd (marked out of stock)
-            const currentCart = cartRef.current;
-            Object.values(currentCart).forEach((cartIt) => {
-              const liveDish = data.items.find((i: MenuItem) => i.id === cartIt.id);
-              if (liveDish && (!liveDish.isAvailable || (typeof liveDish.stock === 'number' && liveDish.stock <= 0))) {
-                updateCartItemQuantity(cartIt.cartKey, -cartIt.quantity);
-                console.warn(`[OZKAFE] Notice: "${cartIt.name}" was marked OUT OF STOCK by kitchen and removed from cart.`);
+            setCart(previous => {
+              const next = { ...previous };
+              let changed = false;
+              for (const line of Object.values(previous)) {
+                if (line.isAddon) continue;
+                const dish = data.items.find((item: MenuItem) => item.id === line.id);
+                if (!dish || !dish.isAvailable || (dish.stock != null && dish.stock <= 0) ||
+                    (line.selectedSize && dish.sizes?.length && !dish.sizes.includes(line.selectedSize))) {
+                  delete next[line.cartKey];
+                  changed = true;
+                  continue;
+                }
+                const price = menuPrice(dish, line.selectedSize);
+                if (price !== line.price || dish.name !== line.name) {
+                  next[line.cartKey] = { ...line, price, name: dish.name };
+                  changed = true;
+                }
               }
+              return changed ? next : previous;
             });
           }
         }
@@ -839,6 +847,7 @@ export default function CustomerMenu({
         }))),
         subtotal: cartSubtotal,
         quotedDiscountPercent: discountPercent,
+        quotedTotal: cartGrandTotal,
         taxAmount: cartTax,
         total: cartGrandTotal,
         specialInstructions: '',

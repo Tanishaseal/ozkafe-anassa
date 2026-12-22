@@ -7,7 +7,7 @@ import {
   getCafeSettings, 
   updateCafeSettings, 
   resetCafeSettings, 
-  getOrders, 
+  getOrderLedger,
   purgeAllOrdersAndLogs, 
   syncMenuToDatabase,
   getInventory, 
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
   try {
     const [settings, orders, inventory, staff] = await Promise.all([
       getCafeSettings(),
-      getOrders({ limit: 500 }),
+      getOrderLedger(),
       getInventory(),
       getStaffSchedule(),
     ]);
@@ -80,6 +80,7 @@ export async function GET(request: Request) {
       success: true,
       stats: {
         todayRevenue,
+        todayTax: todayOrders.reduce((sum, order) => sum + (Number(order.taxAmount) || 0), 0),
         todayOrderCount: todayOrders.length,
         totalOrders: orders.filter(order => !order.isDeleted).length,
         activeOrderCount: activeOrders.length,

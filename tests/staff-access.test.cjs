@@ -112,6 +112,18 @@ test('Owner can sign in on a phone, reopen admin and access audits', async () =>
     await page.reload();
     await expect(page.locator('.admin-layout')).toBeVisible();
     await page.setViewportSize({width:1440,height:900});
+    await page.locator('.admin-sidebar-nav').getByText('Settings',{exact:true}).click();
+    const tagline = page.locator('.admin-form-group').filter({hasText:'Tagline'}).locator('input');
+    await tagline.fill('Draft during background refresh');
+    await page.waitForResponse(r => new URL(r.url()).pathname === '/api/admin' && r.request().method() === 'GET');
+    await expect(tagline).toHaveValue('Draft during background refresh');
+    const save = page.waitForResponse(r => r.request().method() === 'PATCH' && r.url().endsWith('/api/admin'));
+    await page.getByRole('button',{name:/Save All Configuration Changes/}).click();
+    const saved = await save;
+    assert(saved.ok());
+    assert.deepEqual(saved.request().postDataJSON(), {tagline:'Draft during background refresh'});
+    const publicMenu = await (await page.request.get('http://localhost:3102/api/menu')).json();
+    assert.equal(publicMenu.settings.tagline,'Draft during background refresh');
     await page.getByRole('button',{name:'Audit Logs',exact:true}).click();
     await expect(page.getByRole('option',{name:'All Actors'})).toBeAttached();
     await expect(page.locator('.admin-table tbody tr td:nth-child(4)').first()).toBeVisible();
