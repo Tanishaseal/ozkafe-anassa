@@ -32,8 +32,8 @@ test('Stalled photo and API requests do not freeze the three panels', { timeout:
     await admin.getByTitle('Menu Management', { exact: true }).click();
     await expect(admin.locator('tr').filter({ hasText: 'Americano' }).first()).toBeVisible();
     expect(stats).toBe(1);
-    await menu.getByRole('button', { name: 'Close Christmas offer' }).click();
-    await menu.locator('.thumbnail-item').nth(2).click();
+    await menu.locator('#splash-screen').waitFor({state:'detached'});
+    await menu.locator('.thumbnail-item[title="Americano"]').click();
     const image = menu.locator('.hero-slide-item img');
     await expect.poll(() => image.evaluate(img => new URL(img.currentSrc || img.src).pathname), { timeout: 8000 })
       .toBe('/menu-photos/hc-3.webp');

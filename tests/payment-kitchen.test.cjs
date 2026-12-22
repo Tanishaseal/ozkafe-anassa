@@ -55,7 +55,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     const guest=await browser.newContext({baseURL,viewport:{width:390,height:844}});
     await guest.addInitScript(()=>localStorage.setItem('anassa_guest_profile',JSON.stringify({name:'Paid Guest',phone:'9999999923',flat:''})));
     const customer=await guest.newPage();await customer.goto('/');
-    await customer.getByRole('button',{name:'Close Christmas offer'}).click();
+    await customer.locator('#splash-screen').waitFor({state:'detached'});
     await customer.getByPlaceholder('Search coffees, bites & desserts...').fill('Corn');
     await customer.locator('.main-menu-search-result-item').filter({hasText:'Corn & Cheese Sandwich'}).click();
     await customer.locator('footer.action-bar button.btn-solid').click();
@@ -116,10 +116,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await kitchen.locator('.kds-custom-bill-btn').click();
     const custom = kitchen.getByRole('dialog', {name:/Add Custom Bill/});
     const discount = custom.getByRole('checkbox',{name:/Apply Christmas discount/});
-    await expect(discount).not.toBeChecked();
-    await discount.check();
-    await expect(custom).toContainText('Christmas discount (10%):');
-    if (!cash) await discount.uncheck();
+    await expect(discount).toHaveCount(0);
     const mode = cash ? 'Cash' : 'UPI';
     await custom.getByRole('radio',{name:mode}).check();
     const saved = kitchen.waitForResponse(r => r.url().endsWith('/api/orders') && r.request().method() === 'POST');
@@ -129,12 +126,12 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     const manual = (await result.json()).order;
     assert.equal(manual.isPaid,true);
     const round = value => Math.round((value + Number.EPSILON) * 100) / 100;
-    const taxable = round(manual.subtotal - (cash ? round(manual.subtotal * 0.1) : 0));
-    assert.equal(manual.discountPercent, cash ? 10 : 0);
+    const taxable = manual.subtotal;
+    assert.equal(manual.discountPercent ?? 0, 0);
     assert.equal(manual.taxAmount, round(taxable * 0.05));
     assert.equal(manual.total, round(taxable + manual.taxAmount));
     const persisted = await (await staff.request.get('http://localhost:3102/api/orders?id='+manual.id)).json();
-    assert.equal(persisted.discountPercent, manual.discountPercent);
+    assert.equal(persisted.discountPercent ?? 0, 0);
     assert.equal(persisted.total, manual.total);
     const manualRow = kitchen.locator('tr').filter({hasText:manual.orderNumber});
     await expect(manualRow).toContainText('Payment mode: ' + mode);

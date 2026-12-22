@@ -1,8 +1,6 @@
 import type { MenuItem } from './types';
 
 export const MAX_ITEM_QUANTITY = 10;
-export const CHRISTMAS_DISCOUNT = 10;
-export const CHRISTMAS_GST = 5;
 
 export const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
@@ -31,13 +29,11 @@ function subtotalTotals(amount: number, gstPercent: number, discountPercent: num
   return { subtotal, discountPercent: percent, discountAmount, taxableAmount, taxAmount, total: round(taxableAmount + taxAmount) };
 }
 
-export function menuTotals(subtotal: number, settings: {christmasOfferEnabled?: boolean; gstPercent?: number}) {
-  const offer = settings.christmasOfferEnabled !== false;
-  const gstPercent = offer ? CHRISTMAS_GST : settings.gstPercent ?? 5;
-  return { ...subtotalTotals(subtotal, gstPercent, offer ? CHRISTMAS_DISCOUNT : 0), gstPercent };
+export function menuTotals(subtotal: number, settings: { gstPercent?: number }) {
+  const gstPercent = settings.gstPercent ?? 5;
+  return { ...subtotalTotals(subtotal, gstPercent, 0), gstPercent };
 }
 
-export function customBillTotals(items: { price: number; quantity: number }[], gstPercent: number, christmasOffer: boolean) {
-  const rate = christmasOffer ? CHRISTMAS_GST : gstPercent;
-  return { ...billTotals(items, rate, christmasOffer ? CHRISTMAS_DISCOUNT : 0), gstPercent: rate };
+export function customBillTotals(items: { price: number; quantity: number }[], gstPercent: number) {
+  return { ...billTotals(items, gstPercent), gstPercent };
 }

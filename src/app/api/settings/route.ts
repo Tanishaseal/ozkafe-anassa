@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       contactPhone: full.contactPhone,
       currencySymbol: full.currencySymbol,
       gstPercent: full.gstPercent,
-      christmasOfferEnabled: full.christmasOfferEnabled !== false,
+      christmasOfferEnabled: false, // Disable the retired offer in older open tabs.
       isOpen: full.isOpen,
       closedMessage: full.closedMessage,
       geofencingEnabled: full.geofencingEnabled,

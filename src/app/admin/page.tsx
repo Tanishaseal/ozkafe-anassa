@@ -2,7 +2,6 @@
 import { isAuditOwner } from '@/lib/auditAccess';
 import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
-import DiscountSummary from '@/components/DiscountSummary';
 import MenuQR from '@/components/MenuQR';
 import MenuImageField from '@/components/MenuImageField';
 import { billTotals } from '@/lib/pricing';
@@ -2378,7 +2377,7 @@ export default function AdminPage() {
                                 <td style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                   {ord.items.map((it) => `${it.quantity}x ${it.name}`).join(', ')}
                                 </td>
-                                <td><strong>₹{ord.total.toFixed(2)}</strong><DiscountSummary order={ord} /></td>
+                                <td><strong>₹{ord.total.toFixed(2)}</strong></td>
                                 <td>
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
                                     <span className={`admin-status-badge ${billStage(ord) === 'Awaiting bill' ? 'amber' : billStage(ord) === 'Cancelled' ? 'red' : 'green'}`}>
@@ -2845,11 +2844,6 @@ export default function AdminPage() {
                       className="admin-form-input"
                     />
                   </div>
-                  <label className="admin-form-group">
-                    <span className="admin-form-label">Christmas menu offer</span>
-                    <span><input type="checkbox" checked={formSettings.christmasOfferEnabled !== false}
-                      onChange={e => editSettings({ christmasOfferEnabled: e.target.checked })} /> Show poster and apply 10% off before 5% GST</span>
-                  </label>
                 </div>
               </div>
 
@@ -3591,7 +3585,9 @@ export default function AdminPage() {
           MODAL: PRINTABLE RECEIPT
           ══════════════════════════════════════════ */}
       {selectedReceiptOrder && (() => {
-        const orderSubtotal = selectedReceiptOrder.subtotal && selectedReceiptOrder.subtotal > 0
+        const orderSubtotal = selectedReceiptOrder.discountPercent
+          ? selectedReceiptOrder.total - (selectedReceiptOrder.taxAmount ?? 0)
+          : selectedReceiptOrder.subtotal && selectedReceiptOrder.subtotal > 0
           ? selectedReceiptOrder.subtotal
           : selectedReceiptOrder.items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
@@ -3685,11 +3681,10 @@ export default function AdminPage() {
                   {/* PRICES, GST & TOTAL */}
                   <div style={{ padding: '12px 0', fontSize: 11.5 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-                      <span style={{ color: '#57534E' }}>Item Subtotal:</span>
+                      <span style={{ color: '#57534E' }}>{selectedReceiptOrder.discountPercent ? 'Taxable subtotal' : 'Item Subtotal'}:</span>
                       <span style={{ fontWeight: 700 }}>₹{orderSubtotal.toFixed(2)}</span>
                     </div>
 
-                    <DiscountSummary order={selectedReceiptOrder} />
                   <div style={{ background: '#F5F5F4', padding: '8px 10px', borderRadius: 6, margin: '6px 0', border: '1px solid #E7E5E4' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: '#44403C', marginBottom: 3 }}>
                         <span>CGST ({halfRate}%):</span>
@@ -3948,14 +3943,13 @@ export default function AdminPage() {
 
                 {/* 5. Live Pricing Breakdown Preview */}
                 {(() => {
-                  const { subtotal: sub, taxAmount: gst, total: tot } = billTotals(editItems, editingReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5, editingReceiptOrder.discountPercent ?? 0);
+                  const { taxableAmount: sub, taxAmount: gst, total: tot } = billTotals(editItems, editingReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5, editingReceiptOrder.discountPercent ?? 0);
                   return (
                     <div style={{ background: '#fff', border: '1px solid var(--adm-border)', borderRadius: 8, padding: 12, fontSize: 12.5 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <span>Item Subtotal:</span>
+                        <span>Taxable subtotal:</span>
                         <strong>₹{sub.toFixed(2)}</strong>
                       </div>
-                      <DiscountSummary order={{ subtotal: sub, discountPercent: editingReceiptOrder.discountPercent }} />
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, color: 'var(--adm-text-muted)' }}>
                         <span>GST ({editingReceiptOrder.christmasOffer ? 5 : settings.gstPercent ?? 5}%):</span>
                         <span>₹{gst.toFixed(2)}</span>

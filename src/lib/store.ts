@@ -1,4 +1,4 @@
-import { billTotals, CHRISTMAS_GST } from './pricing';
+import { billTotals } from './pricing';
 import { offerNotes, readOffer } from './offerMetadata';
 import { Category, MenuAddon, MenuItem, Order, OrderStatus, TableSession, CafeSettings, AuditLog, AuditAction, InventoryItem, StaffShift } from './types';
 import { initialCategories, initialMenuItems, initialAddons, initialSettings, initialInventory, initialStaff } from './initialData';
@@ -689,8 +689,6 @@ async function createOrderUnlocked(data: {
   subtotal: number;
   taxAmount: number;
   total: number;
-  discountPercent?: number;
-  christmasOffer?: boolean;
   specialInstructions?: string;
   customerLat?: number;
   customerLng?: number;
@@ -756,8 +754,6 @@ async function createOrderUnlocked(data: {
       isAddon: (it as { isAddon?: boolean }).isAddon,
     })),
     subtotal: data.subtotal,
-    discountPercent: data.discountPercent,
-    christmasOffer: data.christmasOffer,
     taxAmount: data.taxAmount,
     total: data.total,
     specialInstructions: data.specialInstructions,
@@ -1026,13 +1022,11 @@ export async function updateOrderDetails(orderId: string, updates: Partial<Order
     if (safeUpdates[key] !== undefined && (!Number.isFinite(safeUpdates[key]) || safeUpdates[key]! < 0)) throw new Error('Invalid receipt amount');
   }
   if (safeUpdates.items && (!Array.isArray(safeUpdates.items) || !safeUpdates.items.length || safeUpdates.items.some(i => !Number.isInteger(i.quantity) || i.quantity < 1 || !Number.isFinite(i.price) || i.price < 0))) throw new Error('Invalid receipt items');
-  if ('discountPercent' in safeUpdates && (typeof safeUpdates.discountPercent !== 'number' || !Number.isFinite(safeUpdates.discountPercent) || safeUpdates.discountPercent < 0 || safeUpdates.discountPercent > 100)) {
-    throw new RangeError('Discount must be between 0 and 100 percent.');
-  }
-  if (safeUpdates.items || 'discountPercent' in safeUpdates || (current.discountPercent && ['subtotal', 'taxAmount', 'total'].some(key => key in safeUpdates))) {
+  if ('discountPercent' in safeUpdates) throw new RangeError('Receipt pricing adjustments are no longer available.');
+  if (safeUpdates.items || ['subtotal', 'taxAmount', 'total'].some(key => key in safeUpdates)) {
     const settings = await getCafeSettings();
-    const amounts = billTotals(safeUpdates.items || current.items, current.christmasOffer ? CHRISTMAS_GST : settings.gstPercent, safeUpdates.discountPercent ?? current.discountPercent ?? 0);
-    Object.assign(safeUpdates, { subtotal: amounts.subtotal, taxAmount: amounts.taxAmount, total: amounts.total, discountPercent: amounts.discountPercent });
+    const amounts = billTotals(safeUpdates.items || current.items, current.christmasOffer ? 5 : settings.gstPercent, current.discountPercent ?? 0);
+    Object.assign(safeUpdates, { subtotal: amounts.subtotal, taxAmount: amounts.taxAmount, total: amounts.total });
   }
   if (safeUpdates.isPaid && current.isPaid) {
     safeUpdates.paidAt = current.paidAt;
@@ -1048,7 +1042,7 @@ export async function updateOrderDetails(orderId: string, updates: Partial<Order
       dbUpdates[columns[key]] = ['createdAt', 'paidAt', 'deletedAt', 'printedAt'].includes(key) ? (value ? new Date(Number(value)).toISOString() : null) : key === 'tableNumber' ? String(value) : value;
     }
     // Receipt edits must not erase persisted legacy payment/deletion markers.
-    if ('specialInstructions' in safeUpdates || (current.christmasOffer && 'discountPercent' in safeUpdates)) dbUpdates.special_instructions = orderInstructionsWithMetadata(updated);
+    if ('specialInstructions' in safeUpdates) dbUpdates.special_instructions = orderInstructionsWithMetadata(updated);
     let { data, error } = await supabaseServer.from('orders').update(dbUpdates).eq('id', orderId).select().maybeSingle();
     // Older installations store these flags in special_instructions. Only retry
     // a missing-column rejection (the original UPDATE did not execute), never
@@ -1220,6 +1214,7 @@ export async function getCafeSettings(): Promise<CafeSettings> {
             const loaded: CafeSettings = {
               ...initialSettings,
               ...data.value,
+              christmasOfferEnabled: false,
             };
             globalStore.__anassa_settings = loaded;
             return loaded;
@@ -1239,6 +1234,7 @@ export async function getCafeSettings(): Promise<CafeSettings> {
 
 export async function updateCafeSettings(updates: Partial<CafeSettings>): Promise<CafeSettings> {
   assertStorageConfigured();
+  updates = { ...updates, christmasOfferEnabled: false };
   let merged = { ...await getCafeSettings(), ...updates };
   if (supabaseServer) {
     const { data, error } = await supabaseServer.rpc('patch_cafe_config', { config_key: 'main_config', defaults: initialSettings, patch: updates });
@@ -1247,7 +1243,8 @@ export async function updateCafeSettings(updates: Partial<CafeSettings>): Promis
   }
   globalStore.__anassa_settings = merged;
   invalidateCache('settings'); saveStoreToDisk();
-  await addAuditLog({ actor: 'admin', action: 'SETTINGS_UPDATED', details: 'Updated settings: ' + Object.keys(updates).join(', ') });
+  const changedKeys = Object.keys(updates).filter(key => key !== 'christmasOfferEnabled');
+  await addAuditLog({ actor: 'admin', action: 'SETTINGS_UPDATED', details: 'Updated settings: ' + changedKeys.join(', ') });
   return merged;
 }
 

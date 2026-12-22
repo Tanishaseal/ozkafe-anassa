@@ -2,8 +2,7 @@
 import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
-import { CHRISTMAS_DISCOUNT, customBillTotals, menuPrice } from '@/lib/pricing';
-import DiscountSummary from '@/components/DiscountSummary';
+import { customBillTotals, menuPrice } from '@/lib/pricing';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Image from 'next/image';
@@ -56,7 +55,6 @@ export default function KitchenDashboard() {
   const [customBillPhone, setCustomBillPhone] = useState('');
   const [customBillFlat, setCustomBillFlat] = useState('');
   const [customBillItems, setCustomBillItems] = useState<{ id: string; name: string; price: number; quantity: number; selectedSize: string; category?: string }[]>([]);
-  const [customChristmasOffer, setCustomChristmasOffer] = useState(false);
   const [customBillNotes, setCustomBillNotes] = useState('');
   const [customBillPaymentMethod, setCustomBillPaymentMethod] = useState<'Cash' | 'UPI'>('Cash');
   const [isSubmittingCustomBill, setIsSubmittingCustomBill] = useState(false);
@@ -440,7 +438,6 @@ export default function KitchenDashboard() {
     setCustomBillFlat('');
     setCustomBillNotes('');
     setCustomBillPaymentMethod('Cash');
-    setCustomChristmasOffer(false);
 
     const items = await fetchMenuItems();
     if (!items) {
@@ -513,7 +510,7 @@ export default function KitchenDashboard() {
     setCustomBillItems((prev) => prev.filter((_, i) => i !== index));
   };
 
-  const customAmounts = customBillTotals(customBillItems, kitchenSettings.gstPercent, customChristmasOffer);
+  const customAmounts = customBillTotals(customBillItems, kitchenSettings.gstPercent);
 
   const handleSubmitCustomBill = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -551,7 +548,6 @@ export default function KitchenDashboard() {
     let res: Response | null = null;
     const payload = {
       action: 'kitchen_custom_order',
-      christmasOffer: customChristmasOffer,
       tableNumber: customBillTable,
       customerName: customBillGuest.trim() || 'Counter Walk-in',
       customerPhone: customBillPhone.trim(),
@@ -1241,7 +1237,9 @@ export default function KitchenDashboard() {
 
       {/* ── FINAL ORDER RECEIPT MODAL (PRINTED AT THE END AFTER ORDER IS SERVED) ── */}
       {printOrder && (() => {
-        const orderSubtotal = printOrder.subtotal && printOrder.subtotal > 0
+        const orderSubtotal = printOrder.discountPercent
+          ? printOrder.total - (printOrder.taxAmount ?? 0)
+          : printOrder.subtotal && printOrder.subtotal > 0
           ? printOrder.subtotal
           : printOrder.items.reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
@@ -1367,10 +1365,9 @@ export default function KitchenDashboard() {
                 {/* PRICES, GST & TOTAL */}
                 <div style={{ fontSize: 11.5, paddingBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <span style={{ color: '#57534E' }}>Item Subtotal:</span>
+                    <span style={{ color: '#57534E' }}>{printOrder.discountPercent ? 'Taxable subtotal' : 'Item Subtotal'}:</span>
                     <span style={{ fontWeight: 700 }}>₹{orderSubtotal.toFixed(2)}</span>
                   </div>
-                  <DiscountSummary order={printOrder} />
                   <div style={{ background: '#F5F5F4', padding: '6px 8px', borderRadius: 4, margin: '4px 0', border: '1px solid #E7E5E4' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#555', marginBottom: 2 }}>
                       <span>CGST ({halfRate}%):</span>
@@ -1721,21 +1718,16 @@ export default function KitchenDashboard() {
                 </div>
               </fieldset>
 
-              <label className="kds-custom-discount">
-                <input type="checkbox" checked={customChristmasOffer} onChange={event => setCustomChristmasOffer(event.target.checked)} />
-                Apply Christmas discount ({CHRISTMAS_DISCOUNT}%)
-              </label>
 
               {/* 6. Live Bill Total */}
               {(() => {
-                const { subtotal, discountAmount, gstPercent, taxAmount, total } = customAmounts;
+                const { subtotal, gstPercent, taxAmount, total } = customAmounts;
 
                 return (
                   <div style={{ background: '#2A2118', color: '#FFFFFF', padding: '12px 16px', borderRadius: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                     <div>
                       <div style={{ fontSize: 11.5, color: '#D6CEC3' }}>
                         Subtotal: ₹{subtotal.toFixed(2)}
-                        {customChristmasOffer && <div>Christmas discount ({CHRISTMAS_DISCOUNT}%): −₹{discountAmount.toFixed(2)}</div>}
                         <div>GST {gstPercent}%: ₹{taxAmount.toFixed(2)}</div>
                       </div>
                       <div style={{ fontSize: 11, color: '#A8A29E', marginTop: 2 }}>

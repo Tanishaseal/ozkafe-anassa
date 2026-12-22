@@ -8,16 +8,13 @@ new Function('exports', ts.transpileModule(fs.readFileSync('src/lib/pricing.ts',
 }).outputText)(moduleExports);
 const { billTotals } = moduleExports;
 
-test('Christmas checkout uses 5% GST after 10% off until staff disable the offer', () => {
-  const settings = { gstPercent: 18 };
-  assert.deepEqual(moduleExports.menuTotals(100, settings), {
-    subtotal: 100, discountPercent: 10, discountAmount: 10, taxableAmount: 90,
-    taxAmount: 4.5, total: 94.5, gstPercent: 5,
-  });
-  assert.equal(moduleExports.menuTotals(100, { ...settings, christmasOfferEnabled: false }).total, 118);
+test('Menu and kitchen charge the full subtotal plus configured GST even with stale offer settings', () => {
+  assert.equal(moduleExports.menuTotals(100, {}).total, 105);
+  assert.equal(moduleExports.menuTotals(100, { gstPercent: 18, christmasOfferEnabled: true }).total, 118);
+  assert.equal(moduleExports.customBillTotals([{ price: 109, quantity: 1 }], 5, true).total, 114.45);
 });
 
-test('Percentage discounts precede tax, preserve cents and reject invalid values', () => {
+test('Historical percentage discounts precede tax, preserve cents and reject invalid values', () => {
   const items = [{ price: 89, quantity: 1 }];
   assert.deepEqual(billTotals(items, 5, 20), {
     subtotal: 89, discountPercent: 20, discountAmount: 17.8,

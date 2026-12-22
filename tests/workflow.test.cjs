@@ -84,7 +84,7 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     assert.equal(unchanged.status, created.order.status);
     const staffOrder = (await json(await guest.post('/api/orders', { data: { ...payload, items: [{ id: 'staff-black-tea', quantity: 1 }], idempotencyKey: crypto.randomUUID() } }))).order;
     assert.equal(staffOrder.items[0].name, 'Black Tea'); assert.equal(staffOrder.subtotal, 4.75);
-    assert.equal(staffOrder.total, 4.48);
+    assert.equal(staffOrder.total, 4.99);
     assert.deepEqual(await json(await admin.get('/api/orders?table=Takeaway')), []);
     await json(await admin.get('/api/tables?table=Takeaway'));
     const tracker = await admin.get('/api/orders?table=Takeaway');
@@ -95,18 +95,13 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     assert.ok((await json(await admin.get('/api/orders?all=true'))).some(order => order.id === staffOrder.id && order.subtotal === 4.75));
     await json(await admin.delete('/api/orders?id=' + staffOrder.id));
 
-    assert.equal(created.order.total, 84.11);
-    for (const discountPercent of [-1, 101, '20', null]) {
+    assert.equal(created.order.total, 93.45);
+    for (const discountPercent of [-1, 10, 20, 100, 101, '20', null]) {
       assert.equal((await admin.patch('/api/orders', { data: { id: created.order.id, action: 'edit_receipt', updates: { discountPercent } } })).status(), 400);
     }
-    const discounted = await json(await admin.patch('/api/orders', { data: { id: created.order.id, action: 'edit_receipt', updates: { discountPercent: 20, total: 1, taxAmount: 0 } } }));
-    assert.equal(discounted.order.subtotal, 89); assert.equal(discounted.order.taxAmount, 3.56); assert.equal(discounted.order.total, 74.76);
-    const free = await json(await admin.patch('/api/orders', { data: { id: created.order.id, action: 'edit_receipt', updates: { discountPercent: 100 } } }));
-    assert.equal(free.order.taxAmount, 0); assert.equal(free.order.total, 0);
     await json(await admin.post('/api/admin?action=edit_order', { data: { orderId: created.order.id, updates: { items: [{ id: 'hc-1', name: 'Espresso', quantity: 2, price: 89 }], total: 186.9 } } }));
     const adminEdited = await json(await guest.get('/api/orders?id=' + created.order.id));
-    assert.equal(adminEdited.discountPercent, 100); assert.equal(adminEdited.total, 0);
-    await json(await admin.patch('/api/orders', { data: { id: created.order.id, action: 'edit_receipt', updates: { discountPercent: 0 } } }));
+    assert.equal(adminEdited.discountPercent, 0); assert.equal(adminEdited.total, 186.9);
 
     assert.equal((await json(await guest.post('/api/orders', { data: payload }))).order.id, created.order.id);
     assert.deepEqual(await json(await other.get('/api/orders?table=Takeaway&phone=9999999999&session=' + session.sessionId)), []);

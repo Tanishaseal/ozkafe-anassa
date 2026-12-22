@@ -157,12 +157,12 @@ async function handlePOST(request: Request) {
           category: it.category || 'General',
           isAddon: Boolean(it.isAddon),
         }));
-      let amounts = { subtotal: Number(subtotal) || 0, taxAmount: Number(taxAmount) || 0, total: Number(total) || 0, christmasOffer: false, discountPercent: 0 };
-      if (body.action === 'kitchen_custom_order' && body.christmasOffer !== undefined) {
-        if (typeof body.christmasOffer !== 'boolean') return NextResponse.json({ error: 'Invalid Christmas discount selection' }, { status: 400 });
+      let amounts = { subtotal: Number(subtotal) || 0, taxAmount: Number(taxAmount) || 0, total: Number(total) || 0 };
+      if (body.action === 'kitchen_custom_order') {
+        if (body.christmasOffer) return NextResponse.json({ error: 'Prices have changed. Refresh the kitchen and review the bill.' }, { status: 409 });
         const settings = await getCafeSettings();
-        const calculated = customBillTotals(customItems, settings.gstPercent, body.christmasOffer);
-        amounts = { subtotal: calculated.subtotal, taxAmount: calculated.taxAmount, total: calculated.total, christmasOffer: body.christmasOffer, discountPercent: calculated.discountPercent };
+        const calculated = customBillTotals(customItems, settings.gstPercent);
+        amounts = { subtotal: calculated.subtotal, taxAmount: calculated.taxAmount, total: calculated.total };
       }
       const order = await createOrder({
         tableNumber: tableNumber || 'Takeaway',
@@ -331,11 +331,7 @@ async function handlePOST(request: Request) {
       }
     }
 
-    const { taxAmount: serverTax, total: serverTotal, discountPercent } = menuTotals(serverSubtotal, settings);
-    if (body.quotedDiscountPercent !== undefined && body.quotedDiscountPercent !== discountPercent) {
-      return NextResponse.json({ error: 'The Christmas offer has changed. Refresh your menu and review the total before ordering.' }, { status: 409 });
-    }
-
+    const { taxAmount: serverTax, total: serverTotal } = menuTotals(serverSubtotal, settings);
     if (body.quotedTotal !== undefined && body.quotedTotal !== serverTotal) {
       return NextResponse.json({ error: 'Prices have changed. Review your updated cart before ordering.' }, { status: 409 });
     }
@@ -456,7 +452,6 @@ async function handlePOST(request: Request) {
         customerName, customerPhone: cleanPhone, customerFlat: customerFlat?.trim() || undefined,
         idempotencyKey, customerLat, customerLng, distanceMeters,
         items: validatedItems, subtotal: serverSubtotal, taxAmount: serverTax, total: serverTotal,
-        christmasOffer: discountPercent > 0, discountPercent,
         specialInstructions: ['Payment method: Cash', specialInstructions || ''].filter(Boolean).join('\n'),
         isPaid: false,
       });
@@ -477,7 +472,7 @@ async function handlePOST(request: Request) {
       subtotal: serverSubtotal,
       tax_amount: serverTax,
       total: serverTotal,
-      special_instructions: offerNotes(specialInstructions || '', discountPercent || undefined),
+      special_instructions: offerNotes(specialInstructions || ''),
     });
 
     return NextResponse.json('order' in checkout ? { ...checkout, order: publicOrder(checkout.order) } : checkout);

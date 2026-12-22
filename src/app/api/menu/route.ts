@@ -37,7 +37,7 @@ export async function GET(request: Request) {
         tagline: settings.tagline,
         address: settings.address,
         gstPercent: settings.gstPercent,
-        christmasOfferEnabled: settings.christmasOfferEnabled !== false,
+        christmasOfferEnabled: false, // Disable the retired offer in older open tabs.
         currencySymbol: settings.currencySymbol,
         isOpen: settings.isOpen,
         // Sensitive adminPin is intentionally NOT exposed to public

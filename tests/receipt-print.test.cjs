@@ -24,6 +24,7 @@ test('Kitchen print PDF includes every receipt row and total outside modal clipp
       await row.getByRole('button',{name:'Print Bill',exact:true}).click();
       await page.waitForFunction(() => Boolean(window.lastPrintedBill));
       const direct = await page.evaluate(() => window.lastPrintedBill);
+      assert.doesNotMatch(direct, /christmas|discount|10% off/i);
       await page.getByRole('button',{name:'Close Receipt'}).click();
       await row.getByRole('button',{name:'View Bill',exact:true}).click();
       assert.equal(await page.locator('.kot-print-area').evaluate(el=>el.outerHTML), direct);

@@ -1,8 +1,6 @@
 'use client';
 import { paymentModeLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
-import DiscountSummary from '@/components/DiscountSummary';
-import ChristmasOffer from '@/components/ChristmasOffer';
 import { iconSvg, legacyIconNames } from '@/lib/icons';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
 import { MAX_ITEM_QUANTITY, menuPrice, menuTotals } from '@/lib/pricing';
@@ -776,7 +774,7 @@ export default function CustomerMenu({
 
   const totalCartCount = Object.values(cart).reduce((sum, it) => sum + it.quantity, 0);
   const cartSubtotal = Object.values(cart).reduce((sum, it) => sum + it.price * it.quantity + (allowsCoffeeSyrups(it.id) ? (it.syrupSelections || []).slice(0, it.quantity).reduce((n, ids) => n + ids.length * syrupPrice(it.id), 0) : 0), 0);
-  const { taxAmount: cartTax, total: cartGrandTotal, discountAmount, discountPercent, taxableAmount, gstPercent } = menuTotals(cartSubtotal, settings);
+  const { taxAmount: cartTax, total: cartGrandTotal, taxableAmount, gstPercent } = menuTotals(cartSubtotal, settings);
 
   // Handle Checkout / Place Order
   const handlePlaceOrder = async () => {
@@ -877,7 +875,6 @@ export default function CustomerMenu({
           isAddon: it.isAddon,
         }))),
         subtotal: cartSubtotal,
-        quotedDiscountPercent: discountPercent,
         quotedTotal: cartGrandTotal,
         taxAmount: cartTax,
         total: cartGrandTotal,
@@ -1066,7 +1063,6 @@ export default function CustomerMenu({
         </div>
       )}
       {/* ── SPLASH SCREEN ── */}
-      {!isSplashVisible && settings.christmasOfferEnabled !== false && <ChristmasOffer />}
       {isSplashVisible && (
         <div id="splash-screen">
           <div className="splash-inner">
@@ -2078,7 +2074,6 @@ export default function CustomerMenu({
                     <span className="cart-total-label">Grand Total</span>
                     <div style={{ fontSize: 11, color: 'var(--text-grey)' }}>
                       <div>Subtotal ₹{formatCurrency(cartSubtotal)}</div>
-                      {discountPercent > 0 && <div>Christmas offer (10% off) −₹{formatCurrency(discountAmount)}</div>}
                       <div>{gstPercent}% GST on ₹{formatCurrency(taxableAmount)}: ₹{formatCurrency(cartTax)}</div>
                     </div>
                   </div>
@@ -2266,11 +2261,6 @@ export default function CustomerMenu({
                       <div style={{ fontSize: 12, color: 'var(--text-secondary)', borderTop: '1px dashed var(--border-strong)', paddingTop: 8, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                         <div style={{ width: '100%' }}>Payment mode: {paymentModeLabel(ord)}</div>
                         <div><strong>Items:</strong> {ord.items.map((i) => `${i.name} (x${i.quantity})`).join(', ')}</div>
-                        {!!ord.discountPercent && <div style={{ width: '100%' }}>
-                          <div>Subtotal: ₹{ord.subtotal.toFixed(2)}</div>
-                          <DiscountSummary order={ord} />
-                          <div>GST: ₹{ord.taxAmount.toFixed(2)}</div>
-                        </div>}
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                           <span style={{ fontWeight: 800, color: 'var(--text-primary)', fontSize: 13 }}>₹{ord.total.toFixed(2)}</span>
                           {ord.isPaid && paymentModeLabel(ord) !== 'Cash' && <span style={{ fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 6, background: '#DCFCE7', color: '#166534' }}>Paid</span>}
