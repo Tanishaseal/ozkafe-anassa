@@ -1,3 +1,4 @@
+import { manualBillAmounts } from '@/lib/pricing';
 import { auditStaffMutation } from '@/lib/staffMutation';
 import { canReadAudits } from '@/lib/auditAuth';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
@@ -177,18 +178,18 @@ async function handlePOST(request: Request) {
 
     // Action 5: Create a manual in-person counter order from Admin
     if (action === 'manual_order' || body.action === 'manual_order') {
-      const { tableNumber, customerName, customerPhone, customerFlat, items, subtotal, taxAmount, total, specialInstructions, createdAt, status, isPaid, settledBy } = body;
+      const { tableNumber, customerName, customerPhone, customerFlat, items, specialInstructions, createdAt, status, isPaid, settledBy } = body;
       const timestamp = customOrderTimestamp(createdAt);
       if (timestamp === null) return NextResponse.json({ error: 'Custom orders must use a valid past or present date and time' }, { status: 400 });
+      const amounts = manualBillAmounts(items, (await getCafeSettings()).gstPercent, body);
+      if (!amounts) return NextResponse.json({ error: 'Review the items and refresh the bill before saving.' }, { status: 409 });
       const order = await createOrder({
         tableNumber: tableNumber || 'Takeaway',
         customerName: customerName || 'Counter Walk-in',
         customerPhone: customerPhone || '',
         customerFlat: customerFlat || undefined,
-        items: items || [],
-        subtotal: Number(subtotal) || 0,
-        taxAmount: Number(taxAmount) || 0,
-        total: Number(total) || 0,
+        items,
+        ...amounts,
         specialInstructions: specialInstructions || 'Admin custom / counter order',
         createdAt: timestamp,
         status: status || 'served',

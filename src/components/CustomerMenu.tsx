@@ -769,7 +769,7 @@ export default function CustomerMenu({
 
   const formatCurrency = (val: number): string => {
     if (val === undefined || val === null || isNaN(val)) return '0';
-    return Number.isInteger(val) ? val.toString() : val.toFixed(2);
+    return val.toFixed(2);
   };
 
   const totalCartCount = Object.values(cart).reduce((sum, it) => sum + it.quantity, 0);

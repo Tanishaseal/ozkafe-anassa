@@ -2,7 +2,7 @@
 import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
-import { customBillTotals, menuPrice } from '@/lib/pricing';
+import { customBillTotals, menuPrice, splitGst } from '@/lib/pricing';
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Image from 'next/image';
@@ -1032,6 +1032,7 @@ export default function KitchenDashboard() {
                           ))}
                         </div>
 
+                        <strong>Total incl. GST · ₹{order.total.toFixed(2)}</strong>
                         <div className="kds-card-actions">
                           <button className="kds-action-btn btn-start-prep" onClick={() => printBill(order)}><Icon name="printer" /> Print Bill</button>
 
@@ -1175,7 +1176,7 @@ export default function KitchenDashboard() {
                         {ord.items.map((it) => `${it.quantity}x ${it.name}`).join(', ')}
                       </td>
                       <td>
-                        <strong style={{ fontSize: 14 }}>₹{ord.total}</strong>
+                        <strong style={{ fontSize: 14 }}>₹{ord.total.toFixed(2)}</strong>
                       </td>
                       <td>
                         <div>Payment mode: {paymentModeLabel(ord)}</div>
@@ -1247,8 +1248,7 @@ export default function KitchenDashboard() {
         const orderTax = printOrder.taxAmount ?? 0;
 
         const halfRate = (gstPercent / 2).toFixed(1);
-        const cgst = Number((orderTax / 2).toFixed(2));
-        const sgst = Number((orderTax - cgst).toFixed(2));
+        const { cgst, sgst } = splitGst(orderTax);
 
         const orderTotal = printOrder.total;
 

@@ -4,7 +4,7 @@ import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } fro
 import { Icon, IconText } from '@/components/Icon';
 import MenuQR from '@/components/MenuQR';
 import MenuImageField from '@/components/MenuImageField';
-import { billTotals } from '@/lib/pricing';
+import { billTotals, menuPrice, splitGst } from '@/lib/pricing';
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import Image from 'next/image';
@@ -831,10 +831,8 @@ export default function AdminPage() {
 
     const previousOrders = [...orders];
     const qty = Math.max(1, Number(manualQuantity) || 1);
-    const subtotal = item.price * qty;
-    const gstRate = settings.gstPercent !== undefined ? settings.gstPercent : 5;
-    const taxAmount = Number(((subtotal * gstRate) / 100).toFixed(2));
-    const total = subtotal + taxAmount;
+    const price = menuPrice(item, manualSelectedSize);
+    const { subtotal, taxAmount, total } = billTotals([{ price, quantity: qty }], settings.gstPercent ?? 5);
     const customCreatedAt = manualDateTime ? new Date(manualDateTime).getTime() : Date.now();
     if (!Number.isFinite(customCreatedAt) || customCreatedAt > Date.now()) {
       alert("Custom orders must use a valid past or present date and time.");
@@ -853,7 +851,7 @@ export default function AdminPage() {
       items: [{
         id: item.id,
         name: item.name,
-        price: item.price,
+        price,
         quantity: qty,
         selectedSize: manualSelectedSize || item.sizes?.[0] || 'Regular',
         category: item.category,
@@ -889,7 +887,7 @@ export default function AdminPage() {
       items: [{ 
         id: item.id, 
         name: item.name, 
-        price: item.price, 
+        price,
         quantity: qty, 
         selectedSize: manualSelectedSize || item.sizes?.[0] || 'Regular',
         category: item.category 
@@ -2147,11 +2145,12 @@ export default function AdminPage() {
                               {ord.items.map((it, idx) => (
                                 <div key={idx} className="admin-order-item-row">
                                   <span>{it.quantity}x {it.name} ({it.selectedSize || 'Regular'})</span>
-                                  <strong>₹{it.price * it.quantity}</strong>
+                                  <strong>₹{(it.price * it.quantity).toFixed(2)}</strong>
                                 </div>
                               ))}
                             </div>
 
+                            <strong>Total incl. GST · ₹{ord.total.toFixed(2)}</strong>
                             <div className="admin-order-card-actions">
                               <button
                                 onClick={() => setSelectedReceiptOrder(ord)}
@@ -3502,17 +3501,16 @@ export default function AdminPage() {
                   const sel = menuItems.find((m) => m.id === manualSelectedItemId);
                   if (!sel) return null;
                   const qty = manualQuantity || 1;
-                  const sub = sel.price * qty;
-                  const gst = Number(((sub * (settings.gstPercent ?? 5)) / 100).toFixed(2));
-                  const tot = sub + gst;
+                  const price = menuPrice(sel, manualSelectedSize);
+                  const { subtotal: sub, taxAmount: gst, total: tot } = billTotals([{ price, quantity: qty }], settings.gstPercent ?? 5);
                   return (
                     <div style={{ background: 'var(--adm-bg-surface-2, #F8F5EE)', padding: 12, borderRadius: 8, fontSize: 12.5, border: '1px solid var(--adm-border)' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                        <span>Subtotal ({qty}x ₹{sel.price}):</span>
+                        <span>Subtotal ({qty}x ₹{price.toFixed(2)}):</span>
                         <strong>₹{sub.toFixed(2)}</strong>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, color: 'var(--adm-text-muted)' }}>
-                        <span>GST ({settings.gstPercent || 5}%):</span>
+                        <span>GST ({settings.gstPercent ?? 5}%):</span>
                         <span>₹{gst.toFixed(2)}</span>
                       </div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--adm-border)', fontWeight: 800, fontSize: 14 }}>
@@ -3595,8 +3593,7 @@ export default function AdminPage() {
         const orderTax = selectedReceiptOrder.taxAmount ?? 0;
 
         const halfRate = (gstPercent / 2).toFixed(1);
-        const cgst = Number((orderTax / 2).toFixed(2));
-        const sgst = Number((orderTax - cgst).toFixed(2));
+        const { cgst, sgst } = splitGst(orderTax);
 
         const orderTotal = selectedReceiptOrder.total;
 

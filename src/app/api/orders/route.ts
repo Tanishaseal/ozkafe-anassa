@@ -5,7 +5,7 @@ import { beginPaymentCheckout } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
 import { NextResponse } from 'next/server';
-import { MAX_ITEM_QUANTITY, customBillTotals, menuPrice, menuTotals } from '@/lib/pricing';
+import { MAX_ITEM_QUANTITY, billTotals, manualBillAmounts, menuPrice } from '@/lib/pricing';
 import { offerNotes } from '@/lib/offerMetadata';
 import { createOrder, getOrderLedger, getOrders, getOrderById, updateOrderStatus, RestrictedOrderEdit, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
@@ -120,9 +120,6 @@ async function handlePOST(request: Request) {
         customerPhone,
         customerFlat,
         items,
-        subtotal,
-        taxAmount,
-        total,
         specialInstructions,
         createdAt,
         status,
@@ -157,13 +154,9 @@ async function handlePOST(request: Request) {
           category: it.category || 'General',
           isAddon: Boolean(it.isAddon),
         }));
-      let amounts = { subtotal: Number(subtotal) || 0, taxAmount: Number(taxAmount) || 0, total: Number(total) || 0 };
-      if (body.action === 'kitchen_custom_order') {
-        if (body.christmasOffer) return NextResponse.json({ error: 'Prices have changed. Refresh the kitchen and review the bill.' }, { status: 409 });
-        const settings = await getCafeSettings();
-        const calculated = customBillTotals(customItems, settings.gstPercent);
-        amounts = { subtotal: calculated.subtotal, taxAmount: calculated.taxAmount, total: calculated.total };
-      }
+      if (body.christmasOffer) return NextResponse.json({ error: 'Prices have changed. Refresh the kitchen and review the bill.' }, { status: 409 });
+      const amounts = manualBillAmounts(customItems, (await getCafeSettings()).gstPercent, body);
+      if (!amounts) return NextResponse.json({ error: 'Review the items and refresh the bill before saving.' }, { status: 409 });
       const order = await createOrder({
         tableNumber: tableNumber || 'Takeaway',
         customerName: customerName ? customerName.trim() : 'Counter Guest',
@@ -256,7 +249,6 @@ async function handlePOST(request: Request) {
     ]);
 
     const validatedItems: { id: string; name: string; price: number; quantity: number; selectedSize?: string; category?: string; isAddon?: boolean }[] = [];
-    let serverSubtotal = 0;
 
     const quantities = new Map<string, number>();
     for (const it of items) {
@@ -305,7 +297,6 @@ async function handlePOST(request: Request) {
         }
         const syrupNames = coffeeSyrups.filter(s => syrupIds.includes(s.id)).map(s => s.name);
         const unitPrice = menuPrice(regularItem, size) + syrupIds.length * syrupPrice(regularItem.id);
-        serverSubtotal += unitPrice * rawQty;
         validatedItems.push({
           id: regularItem.id,
           name: regularItem.name + (syrupNames.length ? ' — ' + syrupNames.join(' + ') + ' syrup' : ''),
@@ -319,7 +310,6 @@ async function handlePOST(request: Request) {
         if (coffeeSyrups.some(s => s.id === addonItem.id)) return NextResponse.json({ error: 'Select syrup on an eligible coffee item' }, { status: 400 });
         if (!addonItem.isAvailable) return NextResponse.json({ error: 'Add-on is sold out' }, { status: 400 });
         const unitPrice = Number(addonItem.price);
-        serverSubtotal += unitPrice * rawQty;
         validatedItems.push({
           id: addonItem.id,
           name: addonItem.name,
@@ -331,7 +321,7 @@ async function handlePOST(request: Request) {
       }
     }
 
-    const { taxAmount: serverTax, total: serverTotal } = menuTotals(serverSubtotal, settings);
+    const { subtotal: serverSubtotal, taxAmount: serverTax, total: serverTotal } = billTotals(validatedItems, settings.gstPercent ?? 5);
     if (body.quotedTotal !== undefined && body.quotedTotal !== serverTotal) {
       return NextResponse.json({ error: 'Prices have changed. Review your updated cart before ordering.' }, { status: 409 });
     }

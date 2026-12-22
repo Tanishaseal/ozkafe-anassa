@@ -61,11 +61,17 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await customer.locator('footer.action-bar button.btn-solid').click();
     await customer.locator('button.header-btn-right').click();
     await expect(customer.locator('.sheet-footer button.btn-solid')).toContainText('PAY NOW (TEST)');
+    const expectedTotal = '₹135.45'; // ₹129 plus ₹6.45 GST
+    await expect(customer.locator('.cart-total-price')).toHaveText(expectedTotal);
     if(cash) await customer.getByLabel('Cash', {exact:true}).check();
+    await expect(customer.locator('.sheet-footer button.btn-solid')).toContainText(expectedTotal);
     const response=customer.waitForResponse(r=>r.url().endsWith(cash ? '/api/orders' : '/api/payments/verify')&&r.request().method()==='POST');
     await customer.locator('.sheet-footer button.btn-solid').click();
     const verified=await response;assert(verified.ok(),await verified.text());
     const order=(await verified.json()).order;assert.equal(order.isPaid,!cash);assert.equal(order.items[0].id,'fb-1');assert(!order.customerFlat);
+    if (!cash) assert.equal(Number(await customer.evaluate(()=>window.testCheckoutPaise)),13545);
+    assert.deepEqual([order.subtotal,order.taxAmount,order.total], [129,6.45,135.45]);
+    await expect(customer.locator('.bottom-sheet')).toContainText(expectedTotal);
     await expect(customer.locator('.bottom-sheet')).not.toContainText(/unsettled|unpaid/i);
     if (!cash) await expect(customer.locator('.bottom-sheet')).toContainText('Paid');
     await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
@@ -74,10 +80,11 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       const login=await staff.request.post('http://localhost:3102/api/'+panel+'/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
       assert(login.ok(),await login.text());
     }
-    await staff.addInitScript(()=>{window.__printCalls=0;window.print=()=>{window.__printCalls++;};});
+    await staff.addInitScript(()=>{window.__printCalls=0;window.print=()=>{window.__printCalls++;window.lastReceipt=document.querySelector('.kot-print-area')?.textContent;};});
     const kitchen=await staff.newPage();await kitchen.goto('/kitchen');
     const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
     await expect(card).toBeVisible();
+    await expect(card).toContainText(expectedTotal);
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(card.getByRole('button')).toHaveCount(cash ? 4 : 3);
     await expect(card.getByRole('button',{name:'Paid',exact:true})).toHaveCount(cash ? 1 : 0);
@@ -119,11 +126,14 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(discount).toHaveCount(0);
     const mode = cash ? 'Cash' : 'UPI';
     await custom.getByRole('radio',{name:mode}).check();
+    const previewTotal = await custom.getByText('Total Bill',{exact:true}).locator('..').innerText();
     const saved = kitchen.waitForResponse(r => r.url().endsWith('/api/orders') && r.request().method() === 'POST');
     await custom.getByRole('button',{name:/Record Bill/}).click();
     const result = await saved;
     assert(result.ok(),await result.text());
     const manual = (await result.json()).order;
+    const customTotal = '₹' + manual.total.toFixed(2);
+    assert(previewTotal.includes(customTotal));
     assert.equal(manual.isPaid,true);
     const round = value => Math.round((value + Number.EPSILON) * 100) / 100;
     const taxable = manual.subtotal;
@@ -134,8 +144,10 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     assert.equal(persisted.discountPercent ?? 0, 0);
     assert.equal(persisted.total, manual.total);
     const manualRow = kitchen.locator('tr').filter({hasText:manual.orderNumber});
+    await expect(manualRow).toContainText(customTotal);
     await expect(manualRow).toContainText('Payment mode: ' + mode);
     await manualRow.getByRole('button',{name:'View Bill',exact:true}).click();
+    await expect(kitchen.locator('.kot-print-area')).toContainText(customTotal);
     await expect(kitchen.locator('.kot-print-area')).toContainText('Payment mode: ' + mode);
     await kitchen.getByRole('button',{name:'Close Receipt'}).click();
     await kitchen.getByRole('button',{name:/Live KDS Board/}).click();
@@ -152,6 +164,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
       const previousPrints = await kitchen.evaluate(()=>window.__printCalls);
       await kitchen.getByRole('button',{name:'Print Receipt',exact:true}).click();
       await expect.poll(()=>kitchen.evaluate(()=>window.__printCalls)).toBe(previousPrints+1);
+      assert((await kitchen.evaluate(()=>window.lastReceipt)).includes(expectedTotal));
       await kitchen.getByRole('button',{name:'Close Receipt',exact:true}).click();
     }
     assert.equal(await kitchen.evaluate(()=>window.__printCalls),3);
@@ -171,6 +184,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await card.getByRole('button',{name:'Bill has been printed',exact:true}).click();
     await expect(card).toHaveCount(0);
     const printed=await(await staff.request.get('http://localhost:3102/api/orders?id='+order.id)).json();
+    assert.equal(printed.total,135.45);
     assert(printed.printedAt);assert(printed.printedBy);
     assert.equal(printed.isPaid,!cash);
     assert.equal(!!printed.printedBeforeCashPayment,cash);
@@ -187,6 +201,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber})).toHaveCount(0);
     await kitchen.getByRole('button',{name:/Order History/}).click();
+    await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(expectedTotal);
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText('Bill printed');
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
     if (cash) {
@@ -225,15 +240,18 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     assert.deepEqual(ledger.find(o=>o.id===order.id).items,order.items);
     assert.equal(ledger.find(o=>o.id===order.id).isPaid,!cash);
     assert.equal(ledger.find(o=>o.id===order.id).printedAt,printed.printedAt);
+    await admin.getByRole('button',{name:'Live Orders',exact:false}).first().click();
+    const adminRow=admin.locator('tr').filter({hasText:order.orderNumber}).first();
+    await expect(adminRow).toContainText(expectedTotal);
+    await adminRow.getByRole('button',{name:'Receipt',exact:true}).click();
+    await expect(admin.locator('#thermal-receipt')).toContainText(expectedTotal);
     if(cash){
       await expect(admin.getByTitle('Bill Settlement & Floor Collections')).toHaveCount(0);
-      await admin.getByRole('button',{name:'Live Orders',exact:false}).first().click();
       const cashCard=admin.locator('tr').filter({hasText:order.orderNumber}).first();
       await expect(cashCard).toBeVisible();
       await expect(cashCard).toContainText('Cash · Payment pending');
       admin.on('dialog',dialog=>dialog.accept());
       const saved=admin.waitForResponse(r=>r.url().endsWith('/api/orders')&&r.request().method()==='PATCH');
-      await cashCard.getByRole('button',{name:'Receipt',exact:true}).click();
       await admin.getByRole('button',{name:'Cash received',exact:true}).click();
       const settled=await saved;
       assert(settled.ok(),await settled.text());

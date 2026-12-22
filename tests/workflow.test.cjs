@@ -19,6 +19,7 @@ test('API workflow: authorization, isolation, status, settlement, receipt, menu,
     const menu = await json(await guest.get('/api/menu')); assert.equal(menu.items.length, 82);
     for (const endpoint of ['/api/admin?action=manual_order', '/api/orders']) {
       const payload = { action: 'kitchen_custom_order', items: [{ id: 'hc-3', name: 'Americano', price: 109, quantity: 1 }], subtotal: 109, taxAmount: 5.45, total: 114.45 };
+      assert.equal((await admin.post(endpoint, {data: {...payload, total:114.44}})).status(), 409);
       for (const createdAt of [Date.now() + 86400000, 'invalid-date']) {
         assert.equal((await admin.post(endpoint, { data: { ...payload, createdAt } })).status(), 400);
       }

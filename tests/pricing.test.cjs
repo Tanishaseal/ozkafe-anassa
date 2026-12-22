@@ -26,3 +26,20 @@ test('Historical percentage discounts precede tax, preserve cents and reject inv
   assert.equal(billTotals(items, 5, 0).total, 93.45);
   for (const percent of [-1, 100.01, NaN, Infinity]) assert.throws(() => billTotals(items, 5, percent));
 });
+
+test('5% GST rounds once per bill and the printed halves add up to the same paise', () => {
+  for (let paise = 1; paise <= 50000; paise++) {
+    const items = [{price: paise / 100, quantity: 1}];
+    const tax = Math.floor((paise + 10) / 20);
+    const expected = (paise + tax) / 100;
+    const menu = moduleExports.menuTotals(paise / 100, {gstPercent: 5});
+    assert.equal(menu.total, expected);
+    assert.equal(menu.taxAmount, tax / 100);
+    assert.equal(moduleExports.customBillTotals(items, 5).total, expected);
+    assert.equal(moduleExports.manualBillAmounts(items, 5, menu).total, expected);
+    const {cgst, sgst} = moduleExports.splitGst(menu.taxAmount);
+    assert.equal(Math.round(cgst * 100) + Math.round(sgst * 100), tax);
+  }
+  assert.equal(billTotals([{price: 9.50, quantity: 2}], 5).total, 19.95);
+  assert.equal(moduleExports.menuPrice({price: 100, sizes: ['S','L'], sizePriceMultiplier: {L:1.5}}, 'L'), 150);
+});

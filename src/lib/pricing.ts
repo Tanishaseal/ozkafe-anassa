@@ -20,13 +20,38 @@ export function billTotals(items: { price: number; quantity: number }[], gstPerc
 }
 
 function subtotalTotals(amount: number, gstPercent: number, discountPercent: number) {
-  const round = roundMoney;
-  const percent = round(discountPercent);
-  const subtotal = round(amount);
-  const discountAmount = round(subtotal * percent / 100);
-  const taxableAmount = round(subtotal - discountAmount);
-  const taxAmount = round(taxableAmount * gstPercent / 100);
-  return { subtotal, discountPercent: percent, discountAmount, taxableAmount, taxAmount, total: round(taxableAmount + taxAmount) };
+
+  // Compute tax once on the entire bill in paise, then split that saved tax for printing.
+  const subtotal = Math.round(amount * 100);
+  const percent = roundMoney(discountPercent);
+  const discount = Math.round(subtotal * Math.round(percent * 100) / 10000);
+  const taxable = subtotal - discount;
+  const tax = Math.round(taxable * gstPercent / 100);
+  return {
+    subtotal: subtotal / 100, discountPercent: percent, discountAmount: discount / 100,
+    taxableAmount: taxable / 100, taxAmount: tax / 100, total: (taxable + tax) / 100,
+  };
+}
+
+export function splitGst(taxAmount: number) {
+  const paise = Math.round(taxAmount * 100);
+  const central = Math.ceil(paise / 2);
+  return { cgst: central / 100, sgst: (paise - central) / 100 };
+}
+
+export function manualBillAmounts(items: {price: number; quantity: number}[], gstPercent: number,
+  quote: {subtotal?: number; taxAmount?: number; total?: number}) {
+  if (!Array.isArray(items) || !items.length) return null;
+  try {
+    const { subtotal, taxAmount, total } = billTotals(items, gstPercent);
+    const amounts = { subtotal, taxAmount, total };
+    for (const key of ['subtotal', 'taxAmount', 'total'] as const) {
+      if (quote[key] !== undefined && quote[key] !== amounts[key]) return null;
+    }
+    return amounts;
+  } catch {
+    return null;
+  }
 }
 
 export function menuTotals(subtotal: number, settings: { gstPercent?: number }) {

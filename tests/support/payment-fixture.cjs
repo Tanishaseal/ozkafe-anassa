@@ -17,7 +17,7 @@ if(!process.env.TEST_RAW_PAYMENTS){pw.request.newContext=async options=>{
   if(!/^http:\/\/(localhost|127\.0\.0\.1):/.test(options?.baseURL||''))throw Error('Payment fixture is local-only');
   return adaptRequest(await originalNewContext(options));
 };}
-const script=`window.Razorpay=class {constructor(options){this.options=options;} on(){} open(){fetch('http://127.0.0.1:3201/test/pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:this.options.order_id})}).then(r=>r.json()).then(proof=>this.options.handler(proof));}};`;
+const script=`window.Razorpay=class {constructor(options){this.options=options;} on(){} open(){window.testCheckoutPaise=this.options.amount;fetch('http://127.0.0.1:3201/test/pay',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({order_id:this.options.order_id,overrides:{method:'upi'}})}).then(r=>r.json()).then(proof=>this.options.handler(proof));}};`;
 async function adaptBrowserContext(context){
   if(context.__paymentFixture)return;context.__paymentFixture=true;
   if(!process.env.TEST_RAW_PAYMENTS)adaptRequest(context.request);
