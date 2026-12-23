@@ -505,6 +505,21 @@
   margin-left: 4px;
 }
 
+.kds-payment-mode {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  background: #fff7e6;
+  color: #92400e;
+}
+
+.kds-payment-mode[data-paid="true"] {
+  background: #eaf8ee;
+  color: #166534;
+}
+
 /* Card Action Buttons */
 .kds-card-actions {
   display: flex;

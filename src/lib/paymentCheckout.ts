@@ -1,4 +1,5 @@
 import { gatewayNotes } from './gatewayNotes';
+import type { Order } from './types';
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { supabaseServer } from './supabaseServer';
@@ -66,6 +67,51 @@ export async function beginPaymentCheckout(payload: Record<string, unknown>) {
   return { success: true as const, checkout: { id: checkout.id, keyId, orderId: checkout.razorpay_order_id!, amount: checkout.amount, currency: 'INR' as const } };
 }
 
+function gatewayMethod(method: GatewayPayment['method']): Order['gatewayMethod'] {
+  switch (method) {
+    case 'upi': return 'UPI';
+    case 'card': return 'Card';
+    case 'netbanking': return 'Net banking';
+  }
+}
+
+// Older test orders predate the gateway method marker. This is a read-only
+// lookup, never a checkout retry, capture or change to the original bill.
+async function lookupMethod(orderId: string, paymentId: string, amount: number) {
+  const { data: checkout, error } = await database().from('payment_checkouts')
+    .select('state,amount,razorpay_order_id,razorpay_payment_id').eq('order_id', orderId).maybeSingle();
+  if (error || checkout?.state !== 'fulfilled' || checkout.amount !== amount ||
+      checkout.razorpay_payment_id !== paymentId || !checkout.razorpay_order_id) return;
+  const payment = await razorpayRequest<GatewayPayment>('/payments/' + paymentId);
+  if (payment.id === paymentId && payment.order_id === checkout.razorpay_order_id &&
+      payment.amount === amount && payment.currency === 'INR' && payment.captured &&
+      payment.status === 'captured' && payment.amount_refunded === 0) {
+    return gatewayMethod(payment.method);
+  }
+}
+
+// Share in-flight lookups between staff and subsequent five-second board polls.
+// Only the method is cached, never the gateway response or customer details.
+const methodCache = new Map<string, { expires: number; result: ReturnType<typeof lookupMethod> }>();
+let activeLookups = 0;
+export function legacyPaymentMethod(order: Order) {
+  if (order.gatewayMethod || !order.isPaid || order.isDeleted || order.status === 'cancelled') return;
+  const paymentId = order.settledBy?.match(/^Razorpay TEST · (pay_[a-zA-Z0-9]+)$/)?.[1];
+  if (!paymentId) return;
+  const amount = Math.round(order.total * 100);
+  const key = [order.id, paymentId, amount].join(':');
+  const cached = methodCache.get(key);
+  if (cached && cached.expires > Date.now()) return cached.result;
+  if (activeLookups >= 8) return;
+  if (methodCache.size >= 128) methodCache.delete(methodCache.keys().next().value!);
+  activeLookups++;
+  const result = lookupMethod(order.id, paymentId, amount).catch(() => undefined).finally(() => { activeLookups--; });
+  const entry = { result, expires: Date.now() + 60_000 };
+  methodCache.set(key, entry);
+  result.then(method => { if (method) entry.expires = Date.now() + 86_400_000; });
+  return result;
+}
+
 export async function finalizePayment(checkout: PaymentCheckout, paymentId: string) {
   if (checkout.razorpay_payment_id && checkout.razorpay_payment_id !== paymentId) throw new Error('Payment does not match this checkout.');
   if (checkout.state === 'fulfilled' || checkout.state === 'refund_requested') return checkout;
@@ -86,7 +132,7 @@ export async function finalizePayment(checkout: PaymentCheckout, paymentId: stri
   if ((payment.status !== 'captured' || !payment.captured) && !(checkout.state === 'refund_pending' && payment.status === 'refunded')) throw new Error('Payment is not yet captured. Please retry verification without paying again.');
   if (payment.amount_refunded > 0 && checkout.state === 'pending') throw new Error('This payment has already been refunded.');
   if (checkout.state === 'pending') {
-    const method = payment.method === 'upi' ? 'UPI' : payment.method === 'card' ? 'Card' : undefined;
+    const method = gatewayMethod(payment.method);
     const special_instructions = gatewayNotes(String(checkout.payload.special_instructions ?? ''), method);
     // Bind the verified method and payment together before the RPC publishes the order.
     // A racing callback may already have done this. The RPC checks the payment ID under lock.

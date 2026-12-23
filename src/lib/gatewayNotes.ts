@@ -8,6 +8,6 @@ export function gatewayNotes(notes: string, method?: Order['gatewayMethod']) {
 }
 
 export function readGatewayMethod(notes: string): Order['gatewayMethod'] {
-  const method = notes.match(/^\[GATEWAY_METHOD:(UPI|Card)\]/)?.[1];
-  return method === 'UPI' || method === 'Card' ? method : undefined;
+  const method = notes.match(/^\[GATEWAY_METHOD:(UPI|Card|Net banking)\]/)?.[1];
+  return method === 'UPI' || method === 'Card' || method === 'Net banking' ? method : undefined;
 }

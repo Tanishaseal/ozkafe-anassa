@@ -1033,6 +1033,9 @@ export default function KitchenDashboard() {
                         </div>
 
                         <strong>Total incl. GST · ₹{order.total.toFixed(2)}</strong>
+                        <strong className="kds-payment-mode" data-paid={!!order.isPaid}>
+                          {livePaymentLabel(order)}
+                        </strong>
                         <div className="kds-card-actions">
                           <button className="kds-action-btn btn-start-prep" onClick={() => printBill(order)}><Icon name="printer" /> Print Bill</button>
 
@@ -1044,9 +1047,6 @@ export default function KitchenDashboard() {
                           >
                             <Icon name="receipt" /> View Bill
                           </button>
-                          <strong style={{ flexBasis: '100%', fontSize: 13, color: order.isPaid ? '#15803D' : '#92400E' }}>
-                            {livePaymentLabel(order)}
-                          </strong>
                           {liveCashOrder(order) && !order.isPaid && paidButton(order)}
                           <button type="button" className="btn-kds-view-receipt" style={{flexBasis:'100%'}} disabled={!!savingBill} onClick={() => saveBillAction(order, 'mark_printed')}>
                             <Icon name="check" /> {savingBill?.id === order.id && savingBill.action === 'mark_printed' ? 'Saving...' : 'Bill has been printed'}

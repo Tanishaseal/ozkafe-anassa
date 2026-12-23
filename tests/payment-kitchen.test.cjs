@@ -86,7 +86,18 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
     await expect(card).toBeVisible();
     await expect(card).toContainText(expectedTotal);
-    await expect(card).toContainText(cash ? 'Payment mode: Cash · Payment pending' : 'Payment mode: UPI (Test) · Paid');
+    const paymentMode = card.locator('.kds-payment-mode');
+    await expect(paymentMode).toHaveText(cash ? 'Payment mode: Cash · Payment pending' : 'Payment mode: UPI (Test) · Paid');
+    for (const [width,height] of [[320,640],[390,844],[844,390],[1440,900]]) {
+      await kitchen.setViewportSize({width,height});
+      await expect(paymentMode).toBeVisible();
+      assert(await paymentMode.evaluate(el => {
+        const mode = el.getBoundingClientRect();
+        const buttons = el.parentElement.querySelector('.kds-card-actions').getBoundingClientRect();
+        return mode.bottom <= buttons.top && mode.left >= 0 && mode.right <= window.innerWidth &&
+          el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight;
+      }), 'Payment mode should fit above the print buttons at ' + width + 'px');
+    }
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(card.getByRole('button')).toHaveCount(cash ? 4 : 3);
     await expect(card.getByRole('button',{name:'Paid',exact:true})).toHaveCount(cash ? 1 : 0);

@@ -79,6 +79,24 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     await json(await guest.post('/api/payments/webhook',{headers,data:raw}));
     assert.equal((await json(await guest.get('/api/orders?id='+second.id))).isPaid,true);
     assert.equal((await json(await guest.get('/api/orders?id='+second.id))).gatewayMethod,'UPI');
+    // The online option can also return a different verified payment method.
+    const bank=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
+    const bankProof=await pay(bank.orderId,{overrides:{method:'netbanking'}});
+    await json(await guest.post('/api/payments/verify',{data:{checkoutId:bank.id,...bankProof}}));
+    const bankOrder=(await json(await admin.get('/api/orders?status=active'))).find(o=>o.id===bank.id);
+    assert.equal(bankOrder.gatewayMethod,'Net banking');
+    assert.doesNotMatch(bankOrder.specialInstructions || '',/GATEWAY_METHOD/);
+    // Simulate an older confirmed UPI ticket with no stored method. Staff can
+    // see the verified mode, without modifying the original order or amount.
+    const oldTicketUrl='http://127.0.0.1:3200/rest/v1/orders?id=eq.'+second.id;
+    assert((await fetch(oldTicketUrl,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({special_instructions:''})})).ok);
+    const recovered=(await json(await admin.get('/api/orders?status=active'))).find(o=>o.id===second.id);
+    assert.equal(recovered.gatewayMethod,'UPI');
+    assert.equal(recovered.total,114.45);
+    assert.equal((await (await fetch(oldTicketUrl)).json())[0].special_instructions,'');
+    assert((await fetch(oldTicketUrl,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({total:1})})).ok);
+    const mismatch=(await json(await admin.get('/api/orders?status=active'))).find(o=>o.id===second.id);
+    assert.equal(mismatch.gatewayMethod,undefined);
     // A payment cannot buy a different amount, even with a valid checkout signature.
     const third=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
     const wrong=await pay(third.orderId,{overrides:{amount:1}});
@@ -94,6 +112,6 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     }
     assert.equal((await guest.get('/api/orders?id='+fourth.id)).status(),404);
     await json(await admin.patch('/api/menu',{data:{id:'hc-3',stock:before,isAvailable:true}}));
-    for(const id of [checkout.id,second.id])await json(await admin.delete('/api/orders?id='+id+'&permanent=true'));
+    for(const id of [checkout.id,second.id,bank.id])await json(await admin.delete('/api/orders?id='+id+'&permanent=true'));
   }finally{await guest.dispose();await other.dispose();await admin.dispose();}
 });

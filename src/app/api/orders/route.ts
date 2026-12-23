@@ -1,17 +1,38 @@
 import { auditStaffMutation } from '@/lib/staffMutation';
 import { cashPending, paymentModeLabel } from '@/lib/paymentMode';
 import { allowsCoffeeSyrups, coffeeSyrups, syrupPrice } from '@/lib/coffeeSyrups';
-import { beginPaymentCheckout } from '@/lib/paymentCheckout';
+import { beginPaymentCheckout, legacyPaymentMethod } from '@/lib/paymentCheckout';
 import { customOrderTimestamp } from '@/lib/customOrderDate';
 import { deleteOrderResponse } from '@/lib/orderDeletion';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { MAX_ITEM_QUANTITY, billTotals, manualBillAmounts, menuPrice } from '@/lib/pricing';
 import { offerNotes } from '@/lib/offerMetadata';
 import { createOrder, getOrderLedger, getOrders, getOrderById, updateOrderStatus, RestrictedOrderEdit, updateOrderDetails, validateTable, getCafeSettings, calculateDistanceMeters, addAuditLog, getMenuItems, getAddons } from '@/lib/store';
 import { randomUUID } from 'crypto';
-import { OrderStatus } from '@/lib/types';
+import { type Order, OrderStatus } from '@/lib/types';
 import { floorSession, verifyAuthHeaderOrCookie, getTableSessionFromRequest, getTokenFromRequest, verifyToken } from '@/lib/auth';
 import { checkRateLimit, getClientIdentifier, rateLimitProfiles } from '@/lib/rateLimit';
+
+async function staffOrdersResponse(orders: Order[]) {
+  const pending: Promise<void>[] = [];
+  const tickets = [...orders];
+  for (const [index, order] of orders.entries()) {
+    const lookup = legacyPaymentMethod(order);
+    if (lookup) pending.push(lookup.then(method => {
+      if (method) tickets[index] = { ...order, gatewayMethod: method };
+    }));
+  }
+  if (pending.length) {
+    // A slow gateway must never hold up new tickets. A later poll picks up
+    // methods that were still being verified when we returned the board.
+    const ready = Promise.all(pending);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), 600); });
+    if (await Promise.race([ready, timeout]) === false) after(async () => { await ready; });
+    clearTimeout(timer);
+  }
+  return NextResponse.json(tickets, { headers: { 'Cache-Control': 'private, no-store' } });
+}
 
 export async function GET(request: Request) {
   try {
@@ -39,7 +60,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Unauthorized. Admin credentials required.' }, { status: 401 });
       }
       const orders = await getOrderLedger();
-      return NextResponse.json(orders);
+      return await staffOrdersResponse(orders);
     }
 
     // 2. Kitchen order history
@@ -48,7 +69,7 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Unauthorized. Kitchen or Admin staff access required.' }, { status: 401 });
       }
       const historyOrders = (await getOrderLedger()).filter(o => o.printedAt || o.isDeleted || o.status === 'served' || o.status === 'cancelled');
-      return NextResponse.json(historyOrders);
+      return await staffOrdersResponse(historyOrders);
     }
 
     // 3. Kitchen Display query (Active orders): MUST have kitchen or admin auth
@@ -58,7 +79,7 @@ export async function GET(request: Request) {
       }
       const activeOrders = await getOrders({ status: 'active' });
       // Keep any incomplete electronic orders out of the display and its new-order chime.
-      return NextResponse.json(activeOrders.filter(order => order.isPaid ||
+      return await staffOrdersResponse(activeOrders.filter(order => order.isPaid ||
         (!order.settledBy?.startsWith('Razorpay') && paymentModeLabel(order) !== 'UPI')));
     }
 
