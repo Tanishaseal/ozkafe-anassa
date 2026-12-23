@@ -1,3 +1,4 @@
+import { gatewayNotes } from './gatewayNotes';
 import { randomUUID } from 'crypto';
 import { isDeepStrictEqual } from 'util';
 import { supabaseServer } from './supabaseServer';
@@ -11,7 +12,7 @@ export interface PaymentCheckout {
   state: 'pending' | 'fulfilled' | 'refund_pending' | 'refund_requested';
   order_id: string | null; refund_id: string | null;
 }
-interface GatewayPayment { id: string; order_id: string; amount: number; currency: string; status: string; captured: boolean; amount_refunded: number; }
+interface GatewayPayment { method?: string; id: string; order_id: string; amount: number; currency: string; status: string; captured: boolean; amount_refunded: number; }
 function database() {
   if (!supabaseServer) throw new Error('Payments require the configured database.');
   return supabaseServer;
@@ -36,6 +37,7 @@ export async function beginPaymentCheckout(payload: Record<string, unknown>) {
   if (!process.env.RAZORPAY_WEBHOOK_SECRET) throw new Error('Payment recovery is not configured. Please contact the café.');
   const db = database();
   const snapshot = JSON.parse(JSON.stringify(payload));
+  snapshot.special_instructions = gatewayNotes(snapshot.special_instructions || '');
   const amount = Math.round(Number(snapshot.total) * 100);
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Payment amount must be greater than zero.');
   const id = randomUUID();
@@ -46,7 +48,9 @@ export async function beginPaymentCheckout(payload: Record<string, unknown>) {
   const { data, error } = await db.from('payment_checkouts').select('*').eq('idempotency_key', snapshot.idempotency_key).single();
   if (error || !data) throw new Error('Could not save checkout. Please retry.');
   let checkout: PaymentCheckout = data;
-  if (checkout.session_id !== snapshot.session_id || !isDeepStrictEqual(checkout.payload, snapshot)) throw new Error('Checkout contents changed. Please refresh your cart before paying.');
+  // Retries compare the original cart, ignoring only server-added verification metadata.
+  const original = { ...checkout.payload, special_instructions: gatewayNotes(String(checkout.payload.special_instructions ?? '')) };
+  if (checkout.session_id !== snapshot.session_id || !isDeepStrictEqual(original, snapshot)) throw new Error('Checkout contents changed. Please refresh your cart before paying.');
   const complete = await checkoutResult(checkout);
   if (complete) return complete;
   if (!checkout.razorpay_order_id) {
@@ -65,15 +69,32 @@ export async function beginPaymentCheckout(payload: Record<string, unknown>) {
 export async function finalizePayment(checkout: PaymentCheckout, paymentId: string) {
   if (checkout.razorpay_payment_id && checkout.razorpay_payment_id !== paymentId) throw new Error('Payment does not match this checkout.');
   if (checkout.state === 'fulfilled' || checkout.state === 'refund_requested') return checkout;
-  let payment = await razorpayRequest<GatewayPayment>('/payments/' + encodeURIComponent(paymentId));
-  if (payment.id !== paymentId || payment.order_id !== checkout.razorpay_order_id || payment.amount !== checkout.amount || payment.currency !== 'INR') throw new Error('Payment does not match this checkout.');
+  async function fetchPayment() {
+    const payment = await razorpayRequest<GatewayPayment>('/payments/' + encodeURIComponent(paymentId));
+    if (payment.id !== paymentId || payment.order_id !== checkout.razorpay_order_id ||
+        payment.amount !== checkout.amount || payment.currency !== 'INR') {
+      throw new Error('Payment does not match this checkout.');
+    }
+    return payment;
+  }
+  let payment = await fetchPayment();
   if (payment.status === 'authorized') {
     try { await razorpayRequest('/payments/' + encodeURIComponent(paymentId) + '/capture', { amount: checkout.amount, currency: 'INR' }); }
     catch { /* A concurrent webhook or automatic capture may have won. Fetch the authoritative state. */ }
-    payment = await razorpayRequest<GatewayPayment>('/payments/' + encodeURIComponent(paymentId));
+    payment = await fetchPayment();
   }
   if ((payment.status !== 'captured' || !payment.captured) && !(checkout.state === 'refund_pending' && payment.status === 'refunded')) throw new Error('Payment is not yet captured. Please retry verification without paying again.');
   if (payment.amount_refunded > 0 && checkout.state === 'pending') throw new Error('This payment has already been refunded.');
+  if (checkout.state === 'pending') {
+    const method = payment.method === 'upi' ? 'UPI' : payment.method === 'card' ? 'Card' : undefined;
+    const special_instructions = gatewayNotes(String(checkout.payload.special_instructions ?? ''), method);
+    // Bind the verified method and payment together before the RPC publishes the order.
+    // A racing callback may already have done this. The RPC checks the payment ID under lock.
+    const { error: saveError } = await database().from('payment_checkouts')
+      .update({ payload: { ...checkout.payload, special_instructions }, razorpay_payment_id: paymentId })
+      .eq('id', checkout.id).eq('state', 'pending').is('razorpay_payment_id', null);
+    if (saveError) throw new Error('Payment confirmation pending. Retry verification without paying again.');
+  }
   const { data, error } = await database().rpc('complete_payment_checkout', { checkout_id: checkout.id, payment_id: paymentId });
   if (error) throw new Error('Payment received; order confirmation is pending. Please retry verification without paying again.');
   const completed: PaymentCheckout = data;

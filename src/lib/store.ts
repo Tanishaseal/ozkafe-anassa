@@ -1,3 +1,4 @@
+import { gatewayNotes, readGatewayMethod } from './gatewayNotes';
 import { billTotals } from './pricing';
 import { offerNotes, readOffer } from './offerMetadata';
 import { Category, MenuAddon, MenuItem, Order, OrderStatus, TableSession, CafeSettings, AuditLog, AuditAction, InventoryItem, StaffShift } from './types';
@@ -993,7 +994,8 @@ function orderInstructionsWithMetadata(order: Order): string {
   if (order.printedBeforeCashPayment) markers.push(cashPrintMarker);
   if (order.isPaid) markers.push('[SETTLED:' + (order.paidAt || order.updatedAt) + ':' + (order.settledBy || 'Staff').replace(/[\[\]:]/g, '') + ']');
   if (order.isDeleted) markers.push('[DELETED_BY_' + (order.deletedBy || 'admin').toUpperCase() + ']');
-  return offerNotes(markers.filter(Boolean).join(' '), order.christmasOffer ? order.discountPercent : undefined);
+  const instructions = offerNotes(markers.filter(Boolean).join(' '), order.christmasOffer ? order.discountPercent : undefined);
+  return gatewayNotes(instructions, order.gatewayMethod);
 }
 
 export class RestrictedOrderEdit extends Error {}
@@ -1626,7 +1628,8 @@ interface OrderRow {
   customer_lat?: string | number; customer_lng?: string | number; distance_meters?: string | number; created_at: string; updated_at: string;
 }
 function mapOrderRow(row: OrderRow): Order {
-  const instructions = row.special_instructions || '';
+  const gatewayMethod = readGatewayMethod(row.special_instructions || '');
+  const instructions = gatewayNotes(row.special_instructions || '');
   const offerDiscount = readOffer(instructions);
   const settled = instructions.match(/\[SETTLED:(\d+):([^\]]+)\]/);
   const deleted = instructions.match(/\[DELETED_BY_([^\]]+)\]/);
@@ -1635,6 +1638,7 @@ function mapOrderRow(row: OrderRow): Order {
     sessionId: row.session_id, idempotencyKey: row.idempotency_key,
     customerName: row.customer_name, customerPhone: row.customer_phone, customerFlat: row.customer_flat,
     items: row.items || [], subtotal: Number(row.subtotal ?? row.total), taxAmount: Number(row.tax_amount ?? 0), total: Number(row.total),
+    gatewayMethod,
     printedBeforeCashPayment: !!row.printed_at && instructions.includes(cashPrintMarker),
     specialInstructions: offerNotes(instructions.replaceAll(cashPrintMarker, '').replace(/\[(?:SETTLED|DELETED_BY_)[^\]]*\]/g, '')),
     christmasOffer: offerDiscount !== undefined,

@@ -83,6 +83,7 @@ export interface Order {
   printedBy?: string;
   printedBeforeCashPayment?: boolean;
   paidAt?: number; // Unix timestamp ms when bill settled
+  gatewayMethod?: 'UPI' | 'Card';
   settledBy?: string; // Name and title of staff member who settled the bill
   isDeleted?: boolean; // When true: order was deleted from active boards
   deletedBy?: 'admin' | 'kitchen' | string; // Actor who deleted the order

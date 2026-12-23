@@ -57,7 +57,9 @@ export async function GET(request: Request) {
         return NextResponse.json({ error: 'Unauthorized. Kitchen staff access required.' }, { status: 401 });
       }
       const activeOrders = await getOrders({ status: 'active' });
-      return NextResponse.json(activeOrders);
+      // Keep any incomplete electronic orders out of the display and its new-order chime.
+      return NextResponse.json(activeOrders.filter(order => order.isPaid ||
+        (!order.settledBy?.startsWith('Razorpay') && paymentModeLabel(order) !== 'UPI')));
     }
 
     // 3. Customer tracker for single order

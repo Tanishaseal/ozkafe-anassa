@@ -22,10 +22,10 @@ test('Kitchen-only staff collect cash before printing or later from history', {t
       await kitchen.goto('/kitchen');
       const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
       const paid={name:'Paid',exact:true};
-      await expect(card).toContainText('Cash · Payment pending');
+      await expect(card).toContainText('Payment mode: Cash · Payment pending');
       if(payFirst){
         await card.getByRole('button',paid).click();
-        await expect(card).toContainText('Cash · Paid');
+        await expect(card).toContainText('Payment mode: Cash · Paid');
         await expect(card.getByRole('button',paid)).toHaveCount(0);
       }
       let message;
@@ -75,7 +75,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await expect(customer.locator('.bottom-sheet')).toContainText(expectedTotal);
     await expect(customer.locator('.bottom-sheet')).not.toContainText(/unsettled|unpaid/i);
     if (!cash) await expect(customer.locator('.bottom-sheet')).toContainText('Paid');
-    await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
+    await expect(customer.locator('.bottom-sheet')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: UPI (Test)');
     const staff=await browser.newContext({baseURL});
     for(const panel of ['admin','kitchen']){
       const login=await staff.request.post('http://localhost:3102/api/'+panel+'/auth',{data:{email:'tanishaseal20@gmail.com',password:'fixture-staff-password'}});
@@ -86,6 +86,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     const card=kitchen.locator('.kds-order-card').filter({hasText:order.orderNumber});
     await expect(card).toBeVisible();
     await expect(card).toContainText(expectedTotal);
+    await expect(card).toContainText(cash ? 'Payment mode: Cash · Payment pending' : 'Payment mode: UPI (Test) · Paid');
     await expect(kitchen.locator('.kds-column')).toHaveCount(1);
     await expect(card.getByRole('button')).toHaveCount(cash ? 4 : 3);
     await expect(card.getByRole('button',{name:'Paid',exact:true})).toHaveCount(cash ? 1 : 0);
@@ -155,7 +156,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     for(const [width,height] of [[390,844],[844,390],[1440,900]]){
       await kitchen.setViewportSize({width,height});
       await card.getByRole('button',{name:'View Bill',exact:true}).click();
-      await expect(kitchen.locator('.kot-print-area')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
+      await expect(kitchen.locator('.kot-print-area')).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: UPI (Test)');
       if (cash) {
         await expect(kitchen.locator('.kot-print-area').getByText('CASH',{exact:true})).toBeVisible();
         await expect(kitchen.locator('.kot-print-area')).not.toContainText('UNPAID');
@@ -204,7 +205,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await kitchen.getByRole('button',{name:/Order History/}).click();
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(expectedTotal);
     await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText('Bill printed');
-    await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: Online');
+    await expect(kitchen.locator('tr').filter({hasText:order.orderNumber})).toContainText(cash ? 'Payment mode: Cash' : 'Payment mode: UPI (Test)');
     if (cash) {
       const pending=kitchen.locator('tr').filter({hasText:order.orderNumber});
       await expect(pending).toContainText('Payment pending');
@@ -244,6 +245,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await admin.getByRole('button',{name:'Live Orders',exact:false}).first().click();
     const adminRow=admin.locator('tr').filter({hasText:order.orderNumber}).first();
     await expect(adminRow).toContainText(expectedTotal);
+    if (!cash) await expect(adminRow).toContainText('UPI (Test)');
     await adminRow.getByRole('button',{name:'Receipt',exact:true}).click();
     await expect(admin.locator('#thermal-receipt')).toContainText(expectedTotal);
     if(cash){

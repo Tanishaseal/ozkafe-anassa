@@ -1,5 +1,5 @@
 'use client';
-import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
+import { cashPending, liveCashOrder, livePaymentLabel, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import { customBillTotals, menuPrice, splitGst } from '@/lib/pricing';
@@ -1044,12 +1044,10 @@ export default function KitchenDashboard() {
                           >
                             <Icon name="receipt" /> View Bill
                           </button>
-                          {liveCashOrder(order) && <>
-                            <strong style={{ flexBasis: '100%', fontSize: 12, color: order.isPaid ? '#15803D' : '#92400E' }}>
-                              {order.isPaid ? 'Cash · Paid' : 'Cash · Payment pending'}
-                            </strong>
-                            {!order.isPaid && paidButton(order)}
-                          </>}
+                          <strong style={{ flexBasis: '100%', fontSize: 13, color: order.isPaid ? '#15803D' : '#92400E' }}>
+                            {livePaymentLabel(order)}
+                          </strong>
+                          {liveCashOrder(order) && !order.isPaid && paidButton(order)}
                           <button type="button" className="btn-kds-view-receipt" style={{flexBasis:'100%'}} disabled={!!savingBill} onClick={() => saveBillAction(order, 'mark_printed')}>
                             <Icon name="check" /> {savingBill?.id === order.id && savingBill.action === 'mark_printed' ? 'Saving...' : 'Bill has been printed'}
                           </button>

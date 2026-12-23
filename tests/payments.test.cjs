@@ -47,24 +47,38 @@ test('Payments: optional flat, server pricing, forgery, isolation, webhook recov
     assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,before);
     assert(!(await json(await admin.get('/api/orders?status=active'))).some(o=>o.id===checkout.id));
     assert.equal((await json(await guest.post('/api/orders',{data:payload}))).checkout.orderId,checkout.orderId);
-    const proof=await pay(checkout.orderId);
+    // Even a signed response for an incomplete UPI attempt must not reach the kitchen.
+    const active = async () => (await json(await admin.get('/api/orders?status=active'))).filter(o=>o.id===checkout.id);
+    for (const status of ['created', 'failed']) {
+      const incomplete=await pay(checkout.orderId,{status,overrides:{method:'upi'}});
+      assert.equal((await guest.post('/api/payments/verify',{data:{checkoutId:checkout.id,...incomplete}})).status(),409);
+      assert.equal((await active()).length,0);
+      assert.equal((await guest.get('/api/orders?id='+checkout.id)).status(),404);
+    }
+    const proof=await pay(checkout.orderId,{overrides:{method:'upi'}});
     assert.equal((await other.post('/api/payments/verify',{data:{checkoutId:checkout.id,...proof}})).status(),404);
     assert.equal((await guest.post('/api/payments/verify',{data:{checkoutId:checkout.id,...proof,razorpay_signature:'0'.repeat(64)}})).status(),400);
     const body={checkoutId:checkout.id,...proof};
     const confirmations=await Promise.all([guest.post('/api/payments/verify',{data:body}),guest.post('/api/payments/verify',{data:body})]);
     const saved=await Promise.all(confirmations.map(json));
+    const visible=await active();
+    assert.equal(visible.length,1);
+    assert.equal(visible[0].gatewayMethod,'UPI');
+    assert.equal(visible[0].isPaid,true);
+    assert.doesNotMatch(visible[0].specialInstructions || '',/GATEWAY_METHOD/);
     assert.equal(saved[0].order.id,saved[1].order.id);assert.equal(saved[0].order.isPaid,true);assert.equal(saved[0].order.total,114.45);
     assert.equal((await json(await guest.get('/api/menu'))).items.find(i=>i.id==='hc-3').stock,before-1);
     assert.equal((await json(await admin.get('/api/orders?all=true'))).filter(o=>o.id===checkout.id).length,1);
     // Captured webhook recovers orders even if checkout's browser never returns.
     const second=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
-    const secondProof=await pay(second.orderId,{status:'authorized'});
+    const secondProof=await pay(second.orderId,{status:'authorized',overrides:{method:'upi'}});
     const raw=JSON.stringify({event:'payment.authorized',payload:{payment:{entity:{id:secondProof.razorpay_payment_id,order_id:second.orderId}}}});
     const headers={'Content-Type':'application/json','x-razorpay-signature':createHmac('sha256','test-webhook-secret').update(raw).digest('hex')};
     assert.equal((await guest.post('/api/payments/webhook',{headers:{...headers,'x-razorpay-signature':'bad'},data:raw})).status(),400);
     await json(await guest.post('/api/payments/webhook',{headers,data:raw}));
     await json(await guest.post('/api/payments/webhook',{headers,data:raw}));
     assert.equal((await json(await guest.get('/api/orders?id='+second.id))).isPaid,true);
+    assert.equal((await json(await guest.get('/api/orders?id='+second.id))).gatewayMethod,'UPI');
     // A payment cannot buy a different amount, even with a valid checkout signature.
     const third=(await json(await guest.post('/api/orders',{data:{...payload,idempotencyKey:crypto.randomUUID()}}))).checkout;
     const wrong=await pay(third.orderId,{overrides:{amount:1}});

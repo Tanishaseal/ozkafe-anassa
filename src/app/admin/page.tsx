@@ -1,6 +1,6 @@
 'use client';
 import { isAuditOwner } from '@/lib/auditAccess';
-import { cashPending, liveCashOrder, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
+import { cashPending, livePaymentLabel, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
 import { Icon, IconText } from '@/components/Icon';
 import MenuQR from '@/components/MenuQR';
 import MenuImageField from '@/components/MenuImageField';
@@ -2119,9 +2119,9 @@ export default function AdminPage() {
                         const isWarning = elapsed >= (settings.warningTimeMinutes || 10);
                         return (
                           <div key={ord.id} className="admin-order-card">
-                            {liveCashOrder(ord) && <strong style={{fontSize: 12, color: ord.isPaid ? '#15803D' : '#92400E'}}>
-                              {ord.isPaid ? 'Cash · Paid' : 'Cash · Payment pending'}
-                            </strong>}
+                            <strong style={{fontSize: 12, color: ord.isPaid ? '#15803D' : '#92400E'}}>
+                              {livePaymentLabel(ord)}
+                            </strong>
                             <div className="admin-order-top">
                               <span className="admin-order-num">{ord.orderNumber}</span>
                               <span className="admin-order-table-badge">Table {ord.tableNumber}</span>
