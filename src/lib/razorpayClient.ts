@@ -18,6 +18,9 @@ function loadCheckout(): Promise<void> {
   return scriptLoading;
 }
 export async function payWithRazorpay(checkout: Checkout, customer: {name: string; phone: string}): Promise<Confirmation> {
+  if (!checkout.keyId?.startsWith('rzp_test_')) {
+    throw new Error('Only test payments are enabled. Please choose cash.');
+  }
   const storageKey = 'anassa_payment_' + checkout.id;
   const verify = async (proof: Proof): Promise<Confirmation> => {
     const response = await fetch('/api/payments/verify', { method: 'POST', headers: {'Content-Type':'application/json'},

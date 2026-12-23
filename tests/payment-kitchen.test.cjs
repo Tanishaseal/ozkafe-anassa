@@ -60,6 +60,7 @@ for (const cash of [false, true]) test(`Customer ${cash ? 'orders cash' : 'pays 
     await customer.locator('.main-menu-search-result-item').filter({hasText:'Corn & Cheese Sandwich'}).click();
     await customer.locator('footer.action-bar button.btn-solid').click();
     await customer.locator('button.header-btn-right').click();
+    await expect(customer.getByLabel('UPI / Online (Test)', {exact:true})).toBeChecked();
     await expect(customer.locator('.sheet-footer button.btn-solid')).toContainText('PAY NOW (TEST)');
     const expectedTotal = '₹135.45'; // ₹129 plus ₹6.45 GST
     await expect(customer.locator('.cart-total-price')).toHaveText(expectedTotal);
