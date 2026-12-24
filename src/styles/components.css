@@ -1788,3 +1788,26 @@
 .bill-time-fields, .bill-time-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
 .bill-time-actions button:last-child { background: #58402d; color: white; }
 .bill-time-actions button:disabled { opacity: .55; }
+
+/* Keep the payment mode next to the order number in both staff tables. */
+.order-payment-mode {
+  font-size: 12px;
+  line-height: 1.4;
+  margin: 4px 0;
+  font-weight: 500;
+}
+.order-payment-mode strong { font-weight: 800; }
+td .order-payment-mode {
+  width: max-content;
+  max-width: 164px;
+  padding: 4px 8px;
+  background: #f5eee6;
+  color: #502e18;
+  border-radius: 6px;
+}
+.receipt-payment {
+  color: #000;
+  break-inside: avoid;
+  font-size: 11px;
+}
+.receipt-payment .order-payment-mode { font-weight: 700; }

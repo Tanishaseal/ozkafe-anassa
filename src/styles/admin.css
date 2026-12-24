@@ -2274,19 +2274,37 @@ input:checked + .admin-slider:before {
   body * {
     visibility: hidden;
   }
-  .thermal-receipt-ticket,
-  .thermal-receipt-ticket * {
+  /* Print only the receipt. Release the scrollable modal before pagination. */
+  body:has(.thermal-receipt-ticket) *:not(:has(.thermal-receipt-ticket), .thermal-receipt-ticket, .thermal-receipt-ticket *) {
+    display: none !important;
+  }
+  html:has(.thermal-receipt-ticket), body:has(.thermal-receipt-ticket),
+  body *:has(.thermal-receipt-ticket) {
+    display: block !important;
+    position: static !important;
+    transform: none !important;
+    animation: none !important;
+    backdrop-filter: none !important;
+    width: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    overflow: visible !important;
+  }
+  .thermal-receipt-ticket, .thermal-receipt-ticket * {
     visibility: visible;
+    color: #000 !important;
   }
   .thermal-receipt-ticket {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 80mm;
+    width: 96mm;
+    max-width: 100%;
+    zoom: 0.75;
     margin: 0;
-    padding: 8px 10px;
-    background: #ffffff !important;
-    color: #000000 !important;
+    padding: 0 !important;
     border: none !important;
     box-shadow: none !important;
   }

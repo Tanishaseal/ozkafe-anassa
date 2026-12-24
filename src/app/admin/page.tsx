@@ -1,6 +1,7 @@
 'use client';
 import { isAuditOwner } from '@/lib/auditAccess';
-import { cashPending, livePaymentLabel, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
+import { cashPending, livePaymentLabel, paymentModeLabel, refreshReceiptPayment } from '@/lib/paymentMode';
+import { CounterPaymentChoice, OrderPaymentMode, ReceiptPayment } from '@/components/OrderPayment';
 import { Icon, IconText } from '@/components/Icon';
 import MenuQR from '@/components/MenuQR';
 import MenuImageField from '@/components/MenuImageField';
@@ -247,7 +248,8 @@ export default function AdminPage() {
   const [manualQuantity, setManualQuantity] = useState(1);
   const [manualSelectedSize, setManualSelectedSize] = useState('Regular');
   const [manualDateTime, setManualDateTime] = useState('');
-  const [manualInstructions, setManualInstructions] = useState('');
+  const [manualPayment, setManualPayment] = useState<'Cash' | 'UPI' | ''>('');
+  const [savingCounterBill, setSavingCounterBill] = useState(false);
 
   const getNowLocalDateTimeString = () => {
     const d = new Date();
@@ -259,6 +261,7 @@ export default function AdminPage() {
     setIsQuickAddOpen(false);
     setManualDateTime(getNowLocalDateTimeString());
     setManualQuantity(1);
+    setManualPayment('');
     setQuickAddModalType('manual-order');
   };
 
@@ -327,6 +330,7 @@ export default function AdminPage() {
           const ordersData = await res.json();
           if (generation !== sessionGeneration.current) return;
           if (Array.isArray(ordersData)) {
+            setSelectedReceiptOrder(current => refreshReceiptPayment(current, ordersData));
             setOrders(ordersData.filter((order: Order) => !order.isDeleted && !deletedOrderIdsRef.current.has(order.id)));
           }
         }),
@@ -811,9 +815,10 @@ export default function AdminPage() {
     }
   };
 
-  // ── CUSTOM / MANUAL COUNTER ORDER CREATION (OPTIMISTIC UI + BACKGROUND DB SYNC) ──
+  // ── PAID COUNTER BILL ──
   const handleManualOrderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!manualPayment || savingCounterBill) return;
     const item = menuItems.find((m) => m.id === manualSelectedItemId);
     if (!item) {
       alert('Please select a dish for the custom order');
@@ -829,7 +834,6 @@ export default function AdminPage() {
       }
     }
 
-    const previousOrders = [...orders];
     const qty = Math.max(1, Number(manualQuantity) || 1);
     const price = menuPrice(item, manualSelectedSize);
     const { subtotal, taxAmount, total } = billTotals([{ price, quantity: qty }], settings.gstPercent ?? 5);
@@ -839,45 +843,6 @@ export default function AdminPage() {
       return;
     }
 
-    const optId = `opt-manual-${Date.now()}`;
-    const optNum = `oz-anassa-${Math.floor(Date.now() / 1000).toString().slice(-4)}`;
-    const optimisticOrder: Order = {
-      id: optId,
-      orderNumber: optNum,
-      tableNumber: manualTable,
-      customerName: manualGuest.trim() || 'Counter Guest',
-      customerPhone: manualPhone.trim(),
-      customerFlat: manualFlat.trim() || undefined,
-      items: [{
-        id: item.id,
-        name: item.name,
-        price,
-        quantity: qty,
-        selectedSize: manualSelectedSize || item.sizes?.[0] || 'Regular',
-        category: item.category,
-      }],
-      subtotal,
-      taxAmount,
-      total,
-      specialInstructions: manualInstructions.trim() || 'Custom Order placed from Admin Console',
-      createdAt: customCreatedAt,
-      updatedAt: Date.now(),
-      status: 'received',
-    };
-
-    // ── STEP 1: OPTIMISTIC UI UPDATE ──
-    setOrders((prev) => [optimisticOrder, ...prev]);
-    setQuickAddModalType(null);
-    setManualGuest('');
-    setManualPhone('');
-    setManualFlat('');
-    setManualQuantity(1);
-    setManualInstructions('');
-    setSaveSuccessMsg('✓ Custom order created and dispatched successfully!');
-    setTimeout(() => setSaveSuccessMsg(''), 4000);
-    logOptimisticSuccess('Admin Manual Order Created Instantly', optimisticOrder);
-
-    // ── STEP 2: BACKGROUND DATABASE SYNC ──
     let res: Response | null = null;
     const payload = {
       tableNumber: manualTable,
@@ -895,10 +860,11 @@ export default function AdminPage() {
       subtotal,
       taxAmount,
       total,
-      specialInstructions: manualInstructions.trim() || 'Custom Order placed from Admin Console',
+      paymentMethod: manualPayment,
       createdAt: customCreatedAt,
     };
 
+    setSavingCounterBill(true);
     try {
       res = await fetch('/api/admin?action=manual_order', {
         method: 'POST',
@@ -915,23 +881,22 @@ export default function AdminPage() {
         throw new Error(`Server returned HTTP ${res.status}: ${JSON.stringify(errData)}`);
       }
 
-      const data = await res.json();
-      if (data.order) {
-        setOrders((prev) => prev.map((o) => (o.id === optId ? data.order : o)));
-      }
-      logActionSuccess('Admin Manual Order Persisted to Database', data.order || optimisticOrder);
-    } catch (err) {
-      // ── STEP 3: ROLLBACK UI STATE ON FAILURE ──
-      setOrders(previousOrders);
-      logActionError({
-        action: 'Create Manual Counter Order',
-        endpoint: '/api/admin?action=manual_order',
-        method: 'POST',
-        payload,
-        status: res?.status,
-        error: err,
-        rollbackState: { removedOptimisticOrderId: optId },
-      });
+      const { order } = await res.json();
+      if (!order?.isPaid) throw new Error('Counter bill was not confirmed');
+      setOrders(prev => [order, ...prev.filter(item => item.id !== order.id)]);
+      setQuickAddModalType(null);
+      setManualGuest('');
+      setManualPhone('');
+      setManualFlat('');
+      setManualQuantity(1);
+      setManualPayment('');
+      setSaveSuccessMsg('Paid counter bill recorded in Past Orders.');
+      setTimeout(() => setSaveSuccessMsg(''), 4000);
+    } catch (error) {
+      logActionError({ action: 'Record Counter Bill', endpoint: '/api/admin?action=manual_order', method: 'POST', status: res?.status, error });
+      alert('Could not confirm the counter bill. Check Past Orders before trying again.');
+    } finally {
+      setSavingCounterBill(false);
     }
   };
 
@@ -2355,7 +2320,10 @@ export default function AdminPage() {
                           <tbody>
                             {group.orders.map((ord) => (
                               <tr key={ord.id}>
-                                <td><strong style={{ letterSpacing: '0.02em', color: 'var(--adm-terracotta)' }}>{ord.orderNumber}</strong></td>
+                                <td>
+                                  <strong style={{ letterSpacing: '0.02em', color: 'var(--adm-terracotta)' }}>{ord.orderNumber}</strong>
+                                  <OrderPaymentMode order={ord} />
+                                </td>
                                 <td style={{ fontSize: 12.5, fontWeight: 600, color: '#1C1917', whiteSpace: 'nowrap' }}>
                                   {new Date(ord.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
                                 </td>
@@ -2385,13 +2353,11 @@ export default function AdminPage() {
                                     {ord.printedBeforeCashPayment && <small>Printed before payment</small>}
                                     {ord.isPaid ? (
                                       <span style={{ fontSize: 10, fontWeight: 800, color: '#15803D', background: '#DCFCE7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                                        <Icon name="check" /> PAID · {paymentModeLabel(ord)}
+                                        <Icon name="check" /> PAID
                                       </span>
-                                    ) : (
-                                      <span style={{ fontSize: 10, fontWeight: 700, color: '#92400E', background: '#FEF3C7', padding: '2px 6px', borderRadius: 4, whiteSpace: 'nowrap' }}>
-                                        {cashPending(ord) ? 'Cash · Payment pending' : paymentModeLabel(ord)}
-                                      </span>
-                                    )}
+                                    ) : cashPending(ord) ? (
+                                      <span className="admin-status-badge amber">Payment pending</span>
+                                    ) : null}
                                   </div>
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
@@ -3321,7 +3287,7 @@ export default function AdminPage() {
               <div>
                 <h3 className="admin-modal-title">+ Custom / Manual Counter Order</h3>
                 <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--adm-text-muted)' }}>
-                  Create custom walk-in, phone, or scheduled orders with custom date & time.
+                  Record a payment already collected at the counter. This bill goes directly to Past Orders.
                 </p>
               </div>
               <button onClick={() => setQuickAddModalType(null)} className="admin-modal-close-btn" aria-label="Close"><Icon name="close" /></button>
@@ -3496,6 +3462,8 @@ export default function AdminPage() {
                   </div>
                 </div>
 
+                <CounterPaymentChoice value={manualPayment} onChange={setManualPayment} />
+
                 {/* 6. Live Pricing Preview */}
                 {(() => {
                   const sel = menuItems.find((m) => m.id === manualSelectedItemId);
@@ -3525,8 +3493,8 @@ export default function AdminPage() {
                 <button type="button" onClick={() => setQuickAddModalType(null)} className="admin-alert-action-btn">
                   Cancel
                 </button>
-                <button type="submit" className="admin-btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span><Icon name="check" /></span> Dispatch to Kitchen
+                <button type="submit" disabled={savingCounterBill || !manualPayment} className="admin-btn-primary" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span><Icon name="check" /></span> {savingCounterBill ? 'Saving…' : 'Record Paid Bill'}
                 </button>
               </div>
             </form>
@@ -3642,6 +3610,7 @@ export default function AdminPage() {
                     <div style={{ fontSize: 13, fontWeight: 800, marginTop: 6, color: '#1C1917' }}>
                       Order ID: {selectedReceiptOrder.orderNumber}
                     </div>
+                    <ReceiptPayment order={selectedReceiptOrder} />
                     <div style={{ fontSize: 11, color: '#78716C', marginTop: 2 }}>
                       {new Date(selectedReceiptOrder.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, {new Date(selectedReceiptOrder.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                     </div>
@@ -3674,7 +3643,9 @@ export default function AdminPage() {
                     })}
                   </div>
 
-                  <div style={{ fontSize: 12, marginBottom: 8 }}>Payment mode: {paymentModeLabel(selectedReceiptOrder)}<br />{receiptPaymentLabel(selectedReceiptOrder)}{selectedReceiptOrder.isPaid && selectedReceiptOrder.paidAt && <><br />Paid at: {new Date(selectedReceiptOrder.paidAt).toLocaleString('en-IN')}</>}</div>
+                  {selectedReceiptOrder.isPaid && selectedReceiptOrder.paidAt && (
+                    <div style={{ fontSize: 11, marginTop: 6 }}>Paid at: {new Date(selectedReceiptOrder.paidAt).toLocaleString('en-IN')}</div>
+                  )}
                   {/* PRICES, GST & TOTAL */}
                   <div style={{ padding: '12px 0', fontSize: 11.5 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>

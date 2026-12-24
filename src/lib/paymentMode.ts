@@ -24,8 +24,14 @@ export function livePaymentLabel(order: Order) {
   return 'Payment mode: ' + mode + status;
 }
 
-export function receiptPaymentLabel(order: Pick<Order, 'specialInstructions' | 'settledBy' | 'gatewayMethod' | 'isPaid'>) {
-  if (order.settledBy?.startsWith('Razorpay TEST')) return 'TEST PAYMENT · PAID';
-  if (paymentModeLabel(order) === 'Cash') return order.isPaid ? 'CASH · PAID' : 'CASH';
-  return order.isPaid ? 'PAID' : paymentModeLabel(order);
+// Older test payments can be resolved on a later poll. Refresh an open
+// receipt only when its payment changes, to avoid rebuilding RawBT every poll.
+export function refreshReceiptPayment(receipt: Order | null, orders: Order[]) {
+  if (!receipt) return null;
+  const next = orders.find(order => order.id === receipt.id);
+  if (!next || next.total !== receipt.total || next.isDeleted) return receipt;
+  const foundMethod = next.gatewayMethod && next.settledBy === receipt.settledBy &&
+    next.gatewayMethod !== receipt.gatewayMethod;
+  if (!foundMethod && !(next.isPaid && !receipt.isPaid)) return receipt;
+  return next;
 }

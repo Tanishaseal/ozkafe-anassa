@@ -20,7 +20,7 @@ import {
   RestrictedOrderEdit,
   updateOrderDetails
 } from '@/lib/store';
-import { floorSession, verifyAuthHeaderOrCookie } from '@/lib/auth';
+import { floorSession, getTokenFromRequest, verifyAuthHeaderOrCookie, verifyToken } from '@/lib/auth';
 import { isSupabaseConfigured } from '@/lib/supabaseServer';
 
 export async function GET(request: Request) {
@@ -178,7 +178,11 @@ async function handlePOST(request: Request) {
 
     // Action 5: Create a manual in-person counter order from Admin
     if (action === 'manual_order' || body.action === 'manual_order') {
-      const { tableNumber, customerName, customerPhone, customerFlat, items, specialInstructions, createdAt, status, isPaid, settledBy } = body;
+      const { tableNumber, customerName, customerPhone, customerFlat, items, createdAt, paymentMethod } = body;
+      if (paymentMethod !== 'Cash' && paymentMethod !== 'UPI') {
+        return NextResponse.json({ error: 'Choose Cash or UPI for the counter bill.' }, { status: 400 });
+      }
+      const actor = floor || verifyToken(getTokenFromRequest(request, 'oz_admin_token') || '');
       const timestamp = customOrderTimestamp(createdAt);
       if (timestamp === null) return NextResponse.json({ error: 'Custom orders must use a valid past or present date and time' }, { status: 400 });
       const amounts = manualBillAmounts(items, (await getCafeSettings()).gstPercent, body);
@@ -190,11 +194,11 @@ async function handlePOST(request: Request) {
         customerFlat: customerFlat || undefined,
         items,
         ...amounts,
-        specialInstructions: specialInstructions || 'Admin custom / counter order',
+        specialInstructions: 'Payment method: ' + paymentMethod + '\nAdmin counter bill',
         createdAt: timestamp,
-        status: status || 'served',
-        isPaid: Boolean(isPaid),
-        settledBy: isPaid ? (settledBy || 'Admin') : undefined,
+        status: 'served',
+        isPaid: true,
+        settledBy: actor?.name || 'Admin',
       });
       return NextResponse.json({ success: true, order });
     }

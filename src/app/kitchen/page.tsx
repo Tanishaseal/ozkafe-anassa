@@ -1,5 +1,6 @@
 'use client';
-import { cashPending, liveCashOrder, livePaymentLabel, paymentModeLabel, receiptPaymentLabel } from '@/lib/paymentMode';
+import { cashPending, liveCashOrder, livePaymentLabel, refreshReceiptPayment } from '@/lib/paymentMode';
+import { CounterPaymentChoice, OrderPaymentMode, ReceiptPayment } from '@/components/OrderPayment';
 import { receiptFooter, receiptPrinterIntent } from '@/lib/thermalReceipt';
 import { Icon, IconText } from '@/components/Icon';
 import { customBillTotals, menuPrice, splitGst } from '@/lib/pricing';
@@ -116,6 +117,9 @@ export default function KitchenDashboard() {
       const result = await response.json();
       if (!response.ok || !result.order) throw new Error(result.error || 'Could not save this update. Refresh and check the bill.');
       billRevision.current++;
+      if (order.gatewayMethod && order.settledBy === result.order.settledBy && order.total === result.order.total) {
+        result.order.gatewayMethod ??= order.gatewayMethod;
+      }
       setOrders(previous => previous.map(item => item.id === order.id ? result.order : item));
       if (result.order.printedAt) setHistoryOrders(previous => [result.order,...previous.filter(item => item.id !== order.id)]);
     } catch (error) { alert(error instanceof Error ? error.message : 'Refresh and check the bill before trying again.'); }
@@ -331,6 +335,7 @@ export default function KitchenDashboard() {
         ordersInitializedRef.current = true;
         previousOrderIdsRef.current = currentIds;
         setOrders(data);
+        setPrintOrder(current => refreshReceiptPayment(current, data));
         setRecentServed(prev => prev.filter(o => data.some(live => live.id === o.id)).map(o => data.find(live => live.id === o.id) || o));
       }
     } catch (err) {
@@ -361,6 +366,7 @@ export default function KitchenDashboard() {
         const data: Order[] = await res.json();
         if (revision !== billRevision.current) return;
         setHistoryOrders(data);
+        setPrintOrder(current => refreshReceiptPayment(current, data));
         if (isManual) {
           setHistoryRefreshSuccess(true);
           setTimeout(() => setHistoryRefreshSuccess(false), 2000);
@@ -1140,7 +1146,7 @@ export default function KitchenDashboard() {
                     <th>Customer</th>
                     <th>Items Summary</th>
                     <th>Total</th>
-                    <th>Payment</th>
+                    <th>Payment status</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -1149,6 +1155,7 @@ export default function KitchenDashboard() {
                     <tr key={ord.id}>
                       <td>
                         <strong style={{ fontFamily: 'var(--font-mono, monospace)', color: '#1C1917' }}>{ord.orderNumber}</strong>
+                        <OrderPaymentMode order={ord} />
                         {ord.printedAt && <div>Bill printed</div>}
                         {ord.printedBeforeCashPayment && <div>Printed before payment</div>}
                       </td>
@@ -1177,7 +1184,6 @@ export default function KitchenDashboard() {
                         <strong style={{ fontSize: 14 }}>₹{ord.total.toFixed(2)}</strong>
                       </td>
                       <td>
-                        <div>Payment mode: {paymentModeLabel(ord)}</div>
                         {ord.isDeleted || ord.status === 'cancelled' || ord.deletedBy === 'admin' ? (
                           <span
                             style={{
@@ -1326,9 +1332,7 @@ export default function KitchenDashboard() {
                   <div style={{ fontSize: 13, fontWeight: 800, marginTop: 4, color: '#1C1917' }}>
                     Order ID: {printOrder.orderNumber}
                   </div>
-                  <div style={{fontSize:11,fontWeight:700,marginTop:4}}>
-                    {receiptPaymentLabel(printOrder)}
-                  </div>
+                  <ReceiptPayment order={printOrder} />
                   <div style={{ fontSize: 11, color: '#666', marginTop: 2 }}>
                     {new Date(printOrder.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, {new Date(printOrder.createdAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
                   </div>
@@ -1359,7 +1363,6 @@ export default function KitchenDashboard() {
                   </tbody>
                 </table>
 
-                <div style={{ fontSize: 12, marginBottom: 8 }}>Payment mode: {paymentModeLabel(printOrder)}</div>
                 {/* PRICES, GST & TOTAL */}
                 <div style={{ fontSize: 11.5, paddingBottom: 6 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
@@ -1702,20 +1705,7 @@ export default function KitchenDashboard() {
                 </div>
               </div>
 
-              <fieldset className="kds-custom-payment">
-                <legend>Payment method</legend>
-                <div>
-                  {(['Cash', 'UPI'] as const).map(method => (
-                    <label key={method}>
-                      <input type="radio" name="customBillPaymentMethod" value={method}
-                        checked={customBillPaymentMethod === method}
-                        onChange={() => setCustomBillPaymentMethod(method)} />
-                      {method}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-
+              <CounterPaymentChoice value={customBillPaymentMethod} onChange={setCustomBillPaymentMethod} />
 
               {/* 6. Live Bill Total */}
               {(() => {
